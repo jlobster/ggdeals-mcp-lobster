@@ -37,7 +37,7 @@
 
 **Quota**
 - Limits are 100 records/min and 1000 records/hour, one record per ID or slug, and one per `bundles/active/` page.
-- Never send a request whose record count exceeds `QuotaLedger.available()`.
+- Never send a request whose record count exceeds what `QuotaLedger.reserve(n)` granted (an atomic check-and-claim across processes; ruling 2026-11-28 in Task 4's review).
 
 **Key lookup order:** keyring (`service="ggdeals-mcp-lobster"`, `username="api_key"`), then the `GGDEALS_API_KEY` environment variable, then a `.env` in `platformdirs.user_config_dir("ggdeals-mcp-lobster", appauthor=False)`, then `./.env`. Rules:
 - Read `.env` files with `dotenv_values` and never modify `os.environ`.
@@ -344,7 +344,7 @@ def test_steam_unavailable_message_names_feature_not_url():
   - An unknown or expired token raises `ToolError("NOT_FOUND", "page token expired; start from the first page")`.
 - Behaviour:
   1. Normalise IDs to `str`, deduplicate them in order, and serve them from the cache where possible.
-  2. Take `available()` and fetch only that many of the misses, in batches of up to 100, recording each batch's count with `quota.record` before sending it. Anything left over goes in `unfetched`, and `meta.quota_limited = True`.
+  2. Before each batch, call `granted = quota.reserve(len(batch_ids))` and send only the first `granted` IDs, in batches of up to 100 (`reserve` claims the records atomically, so there is no separate `record` call). Anything left over goes in `unfetched`, and `meta.quota_limited = True`.
   3. After every response, call `quota.observe` with the three headers.
   4. A 429 records the reset time and raises `ToolError("RATE_LIMITED", …, reset_at)`. A 401 or 403 raises `AUTH_ERROR`. Any other non-2xx, or a transport error, raises `UPSTREAM_ERROR`. Every message passes through `redact_text(…, api_key)`.
   5. Cache each item, `None` included, under `("ggdeals", "prices" | "bundles", "us", id)`.
