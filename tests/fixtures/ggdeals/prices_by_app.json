@@ -1,0 +1,28 @@
+{
+  "success": true,
+  "data": {
+    "1": null,
+    "1001": {
+      "title": "Example Quest",
+      "url": "https://gg.deals/game/example-quest/",
+      "prices": {
+        "currentRetail": "15.35",
+        "currentKeyshops": "11.20",
+        "historicalRetail": "7.49",
+        "historicalKeyshops": "6.10",
+        "currency": "USD"
+      }
+    },
+    "1002": {
+      "title": "Sample Racer",
+      "url": "https://gg.deals/game/sample-racer/",
+      "prices": {
+        "currentRetail": "29.99",
+        "currentKeyshops": null,
+        "historicalRetail": "9.99",
+        "historicalKeyshops": null,
+        "currency": "USD"
+      }
+    }
+  }
+}

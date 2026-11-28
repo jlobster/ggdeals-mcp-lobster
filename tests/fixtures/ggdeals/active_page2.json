@@ -1,0 +1,13 @@
+{
+  "success": true,
+  "data": {
+    "previous": "https://api.gg.deals/v1/bundles/active/?key=FAKEKEY&region=us&cursor=abc123&offset=0",
+    "next": null,
+    "totalCount": 3,
+    "bundles": [
+      {"title": "Active Three", "url": null, "dateFrom": "2026-11-27 10:00:00", "dateTo": "2026-12-10 10:00:00",
+       "tiers": [{"price": "8.00", "currency": "USD", "gamesCount": 2,
+                  "games": [{"title": "Other Game", "url": "https://gg.deals/game/other-game/"}]}]}
+    ]
+  }
+}
