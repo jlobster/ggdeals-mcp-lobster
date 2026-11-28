@@ -113,3 +113,16 @@ def test_slug_from_url_game_only():
     assert slug_from_url("https://gg.deals/steam/app/10/") is None
     assert slug_from_url("https://example.com/game/x/") is None
     assert slug_from_url("https://gg.deals/game/a/b/") is None
+
+
+def test_per_game_cost_rounds_half_up():
+    b = make([tier("1.00", [g(c) for c in "abcdefgh"])])
+    assert per_game_cost(b, 0) == Decimal("0.13")
+
+
+def test_slug_from_url_rejects_trailing_newline():
+    assert slug_from_url("https://gg.deals/game/x/\n") is None
+
+
+def test_date_from_equal_now_is_active():
+    assert bundle_status(make([], date_from="2026-11-28 12:00:00"), NOW) == "active"
