@@ -1,0 +1,35 @@
+import logging
+
+import httpx2
+
+from ggdeals_mcp_lobster.redact import install_log_redaction, redact_text, redact_url
+
+
+def test_redact_url_hides_key():
+    u = "https://api.gg.deals/v1/bundles/active/?key=abc123&cursor=x&region=us"
+    r = redact_url(u)
+    assert "abc123" not in r and "key=***" in r and "cursor=x" in r
+
+
+def test_redact_text_hides_urls_and_literal_secret():
+    t = "GET https://api.gg.deals/v1/prices/by-slug/?slugs=a&key=s3cr3t failed; key s3cr3t"
+    assert "s3cr3t" not in redact_text(t, "s3cr3t")
+
+
+def test_httpx2_info_log_has_no_key(caplog):
+    install_log_redaction(["s3cr3t"])
+    caplog.set_level(logging.INFO)
+    with httpx2.Client(
+        transport=httpx2.MockTransport(lambda r: httpx2.Response(200))
+    ) as c:
+        c.get("https://api.gg.deals/v1/prices/by-slug/?slugs=a&key=s3cr3t")
+    assert "s3cr3t" not in caplog.text
+
+
+def test_filter_redacts_records_logged_by_httpx2(caplog):
+    install_log_redaction(["s3cr3t"])
+    caplog.set_level(logging.WARNING)
+    logging.getLogger("httpx2").warning(
+        'HTTP Request: GET %s "200 OK"', "https://api.gg.deals/v1/x/?key=s3cr3t"
+    )
+    assert "s3cr3t" not in caplog.text and "key=***" in caplog.text
