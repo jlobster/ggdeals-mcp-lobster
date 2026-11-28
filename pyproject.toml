@@ -1,0 +1,41 @@
+[project]
+name = "ggdeals-mcp-lobster"
+version = "0.1.0"
+description = "MCP server for the GG.deals API: game prices, historical lows and bundles."
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "jlobster", email = "796224+jlobster@users.noreply.github.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "httpx2>=2.16,<3",
+    "keyring>=25.7,<26",
+    "mcp>=2.3,<3",
+    "platformdirs>=4.14,<5",
+    "pydantic>=2.14,<3",
+    "python-dotenv>=1.2,<2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[project.scripts]
+ggdeals-mcp-lobster = "ggdeals_mcp_lobster.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+markers = ["live: needs GGDEALS_API_KEY", "steam_live: hits real Steam"]
+addopts = "-m 'not live and not steam_live'"
+
+[tool.ruff]
+extend-exclude = ["docs", "api-docs", "docs-src", ".superpowers"]
