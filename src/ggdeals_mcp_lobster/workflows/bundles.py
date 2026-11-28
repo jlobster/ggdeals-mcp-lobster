@@ -20,11 +20,14 @@ from ..context import AppContext
 from ..errors import ToolError
 from ..gameref import GameRef
 from ..models import Bundle, BundleTierGame, GamePrices, ResultMeta
+from ..owned import OwnedUnavailable
 from ..pricing import ChannelChoice, best_price
 from ..resolve import resolve
+from .ratings import owned_gap
 from .verdict import merge_meta
 
 _TENTH = Decimal("0.1")
+_MAX_CANDIDATES = 10
 _SOFT_CODES = ("RATE_LIMITED", "QUOTA_INSUFFICIENT")
 
 
@@ -87,18 +90,26 @@ def _standalone(
 
 def _owned_steam_titles(
     ctx: AppContext, games: list[BundleTierGame]
-) -> list[str] | None:
-    """Titles owned on Steam per Playnite, or None when ownership is unknown."""
+) -> tuple[list[str] | None, str | None]:
+    """(titles owned on Steam per Playnite, reason the list is unavailable).
+
+    Both None when Playnite is not configured.
+    """
     if not ctx.owned.configured:
-        return None
+        return None, None
     owned: list[str] = []
     for game in games:
-        flags = ctx.owned.flags(None, game.title)
+        reason: str | None = None
+        flags = None
+        try:
+            flags = ctx.owned.flags(None, game.title)
+        except OwnedUnavailable as exc:
+            reason = exc.reason
         if flags is None:
-            return None
+            return None, reason or owned_gap(ctx)
         if flags.owned_on_steam:
             owned.append(game.title)
-    return owned
+    return owned, None
 
 
 def _cross_check(
@@ -113,7 +124,8 @@ def _cross_check(
             raise
         failure = exc
     if failure is not None:
-        return None, False, None
+        skipped = ResultMeta(quota_limited=True, reset_at=failure.reset_at)
+        return None, False, skipped
     return bundles, not meta.quota_limited, meta
 
 
@@ -193,12 +205,15 @@ def bundle_check(
                     "standalone_price": str(standalone[1]),
                     "saving": str(standalone[1] - price),
                 }
-            owned = _owned_steam_titles(ctx, tier_games(b, i))
+            members = tier_games(b, i)
+            owned, why = _owned_steam_titles(ctx, members)
             if owned is not None:
                 entry["owned_in_tier"] = {
                     "owned_on_steam": len(owned),
-                    "of": len(tier_games(b, i)),
+                    "of": len(members),
                 }
+            elif why is not None:
+                entry["owned_unavailable"] = why
         active_out.append(entry)
 
     upcoming_out = []
@@ -301,14 +316,36 @@ def _find_bundle(
         pool = page.bundles
     else:
         pool, meta = ctx.gg.all_active()
-    live = [b for b in pool if bundle_status(b, now) == "active"]
+    seen: set[str] = set()
+    live: list[Bundle] = []
+    for b in pool:
+        key = b.url or b.title.casefold()
+        if bundle_status(b, now) == "active" and key not in seen:
+            seen.add(key)
+            live.append(b)
     if title is not None:
         wanted = title.strip().casefold()
-        live = [b for b in live if b.title.casefold() == wanted]
+        exact = [b for b in live if b.title.casefold() == wanted]
+        live = (
+            exact
+            if len(exact) == 1
+            else [b for b in live if wanted in b.title.casefold()]
+        )
     if not live:
-        raise ToolError("NOT_FOUND", "no active bundle matches that title or page")
+        if meta.quota_limited:
+            raise ToolError(
+                "QUOTA_INSUFFICIENT",
+                "the active bundle list was only partly read before GG.deals "
+                "quota ran out, so the bundle may exist; retry after the reset time",
+                meta.reset_at,
+            )
+        raise ToolError(
+            "NOT_FOUND",
+            "no active bundle matches; try bundles_ending_soon to see titles, "
+            "or pass a page token",
+        )
     if len(live) > 1:
-        names = "; ".join(sorted({b.title for b in live}))
+        names = "; ".join(sorted({b.title for b in live})[:_MAX_CANDIDATES])
         raise ToolError(
             "NOT_FOUND", f"more than one active bundle matches; pick one of: {names}"
         )
@@ -359,7 +396,6 @@ def evaluate_bundle(
             return "beyond max_records"
         return reasons.get(slug)
 
-    configured = ctx.owned.configured
     out_tiers = []
     for i, tier in enumerate(tiers):
         members = tier_games(bundle, i)
@@ -379,7 +415,9 @@ def evaluate_bundle(
             ],
             "discount_pct": _discount(tier.price, value_sum),
         }
-        owned = _owned_steam_titles(ctx, members) if configured else None
+        owned, why = _owned_steam_titles(ctx, members)
+        if why is not None:
+            entry["owned_unavailable"] = why
         if owned is not None:
             owned_set = set(owned)
             unowned = [v for g, v in priced if g.title not in owned_set]
