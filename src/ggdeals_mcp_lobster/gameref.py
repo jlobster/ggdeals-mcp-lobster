@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .errors import ToolError
+from .redact import redact_url
 
 Kind = Literal["app", "sub", "bundle", "slug", "title"]
 
@@ -34,21 +35,32 @@ class GameRef:
     raw: str
 
 
+_ID = re.compile(r"[0-9]{1,10}")
+_SLUG = re.compile(r"[a-z0-9-]+")
+
+
+def _title(text: str) -> GameRef:
+    # Title text may be a pasted API URL; never keep its secret query value.
+    safe = redact_url(text)
+    return GameRef("title", safe, safe)
+
+
 def parse_game(raw: str) -> GameRef:
     text = raw.strip()
     if not text:
         raise ToolError("NOT_FOUND", _EMPTY)
-    if _DIGITS.fullmatch(text):
-        return GameRef("app", text, text)
+    if _ID.fullmatch(text):
+        return GameRef("app", str(int(text)), text)
     prefixed = _PREFIXED.fullmatch(text)
     if prefixed:
         kind = prefixed.group(1).lower()
         value = prefixed.group(2).strip()
         if kind == "slug":
-            return GameRef("slug", value.lower(), text)
-        if _DIGITS.fullmatch(value):
-            return GameRef(kind, value, text)  # type: ignore[arg-type]
-        return GameRef("title", text, text)
+            if _SLUG.fullmatch(value.lower()):
+                return GameRef("slug", value.lower(), text)
+        elif _ID.fullmatch(value):
+            return GameRef(kind, str(int(value)), text)  # type: ignore[arg-type]
+        return _title(text)
     url = _URL.fullmatch(text)
     if url:
         host = url.group(1).lower()
@@ -59,6 +71,10 @@ def parse_game(raw: str) -> GameRef:
                 return GameRef("slug", slug.group(1).lower(), text)
         else:
             steam = _STEAM_PATH.match(path)
-            if steam:
-                return GameRef(steam.group(1).lower(), steam.group(2), text)  # type: ignore[arg-type]
-    return GameRef("title", text, text)
+            if steam and _ID.fullmatch(steam.group(2)):
+                return GameRef(
+                    steam.group(1).lower(),  # type: ignore[arg-type]
+                    str(int(steam.group(2))),
+                    text,
+                )
+    return _title(text)
