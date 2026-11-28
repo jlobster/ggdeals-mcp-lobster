@@ -6,7 +6,7 @@ Values are never logged or included in exceptions.
 
 import os
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -26,7 +26,7 @@ KeySource = Literal["keyring", "env", "user_env_file", "cwd_env_file"]
 
 @dataclass(frozen=True)
 class KeyLookup:
-    key: str | None
+    key: str | None = field(repr=False)
     source: KeySource | None
     user_env_path: Path
 
@@ -104,13 +104,9 @@ def find_setting(
     *,
     environ: Mapping[str, str] | None = None,
     config_dir: Path | None = None,
-    cwd: Path | None = None,
 ) -> str | None:
     env = os.environ if environ is None else environ
     value = _clean(env.get(env_var))
     if value:
         return value
-    value = _from_file(_user_env_path(config_dir), env_var)
-    if value:
-        return value
-    return _from_file((cwd if cwd is not None else Path.cwd()) / ".env", env_var)
+    return _from_file(_user_env_path(config_dir), env_var)
