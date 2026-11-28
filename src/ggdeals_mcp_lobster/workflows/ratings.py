@@ -3,6 +3,7 @@
 None of these ever blocks or fails a price answer.
 """
 
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
@@ -28,34 +29,55 @@ def _empty_ratings(reason: str) -> dict[str, Any]:
     }
 
 
-def _store_item(ctx: AppContext, appid: int) -> StoreItem | None:
-    """The cached-or-fetched GetItems row; raises SteamUnavailable."""
-    return ctx.steam.items([appid]).get(appid)
+@dataclass
+class StoreData:
+    """One GetItems fetch, shared by ratings and the Steam price."""
+
+    items: dict[int, StoreItem] = field(default_factory=dict)
+    failure: str | None = None  # user-facing reason when Steam was unavailable
+
+
+def fetch_store(ctx: AppContext, appids: list[int]) -> StoreData:
+    """One batched GetItems call (cache first); never raises."""
+    if not appids:
+        return StoreData()
+    items: dict[int, StoreItem] = {}
+    failure: str | None = None
+    try:
+        items = ctx.steam.items(appids)
+    except SteamUnavailable as exc:
+        failure = exc.user_message("review data")
+    return StoreData(items, failure)
 
 
 def ratings_for(
-    ctx: AppContext, appid: int | None, id_type: IdType = "slug"
+    ctx: AppContext,
+    appid: int | None,
+    id_type: IdType = "slug",
+    store: StoreData | None = None,
+    with_metacritic: bool = True,
 ) -> dict[str, Any]:
-    """Review summary and Metacritic; `id_type` only explains a missing appid."""
+    """Review summary and Metacritic; `id_type` only explains a missing appid.
+
+    Pass `store` to reuse a fetch already made; lists skip the per-app
+    Metacritic call so they stay at one Steam request.
+    """
     if appid is None:
         return _empty_ratings(
             _NOT_SINGLE_APP if id_type in ("sub", "bundle") else _NO_SLUG_MATCH
         )
-    item: StoreItem | None = None
-    failure: str | None = None
-    try:
-        item = _store_item(ctx, appid)
-    except SteamUnavailable as exc:
-        failure = exc.user_message("review data")
-    if failure is not None:
-        return _empty_ratings(failure)
+    store = store or fetch_store(ctx, [appid])
+    if store.failure is not None:
+        return _empty_ratings(store.failure)
+    item = store.items.get(appid)
     if item is None:
         return _empty_ratings("Steam has no store data for this app")
     metacritic: int | None = None
-    try:
-        metacritic = ctx.steam.appdetails(appid).metacritic
-    except SteamUnavailable:
-        metacritic = None  # reviews still stand; Metacritic is simply absent
+    if with_metacritic:
+        try:
+            metacritic = ctx.steam.appdetails(appid).metacritic
+        except SteamUnavailable:
+            metacritic = None  # reviews still stand; Metacritic is simply absent
     return {
         "review_pct": item.review_pct,
         "review_count": item.review_count,
@@ -69,16 +91,15 @@ def _dollars(cents: int | None) -> str | None:
     return None if cents is None else str((Decimal(cents) / 100).quantize(_CENT))
 
 
-def steam_price_for(ctx: AppContext, appid: int | None) -> dict[str, Any] | None:
+def steam_price_for(
+    ctx: AppContext, appid: int | None, store: StoreData | None = None
+) -> dict[str, Any] | None:
     """Steam's own price for display only. Never feeds a verdict."""
     if appid is None:
         return None
-    item: StoreItem | None = None
-    try:
-        item = _store_item(ctx, appid)
-    except SteamUnavailable:
-        return None
-    if item is None or item.steam_price_cents is None:
+    store = store or fetch_store(ctx, [appid])
+    item = store.items.get(appid)
+    if store.failure is not None or item is None or item.steam_price_cents is None:
         return None
     return {
         "price": _dollars(item.steam_price_cents),
@@ -123,6 +144,9 @@ def owned_for(
     lst = owned.current()
     if lst is not None and lst.stale:
         out["stale"] = True  # Playnite was unreachable; this is an older copy
+        age = owned.status().age_seconds
+        if age is not None:
+            out["owned_list_age_hours"] = age // 3600
     if lst is not None and lst.incomplete:
         out["incomplete"] = lst.incomplete  # entries whose details failed to load
     return out

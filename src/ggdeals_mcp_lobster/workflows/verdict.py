@@ -21,11 +21,16 @@ from ..pricing import (
     best_price,
     channel_verdict,
     qualifying_channels,
-    sort_key,
     verdicts,
 )
 from ..resolve import ResolvedGame, confirm_appid, resolve
-from .ratings import owned_for, owned_gap, ratings_for, steam_price_for
+from .ratings import (
+    fetch_store,
+    owned_for,
+    owned_gap,
+    ratings_for,
+    steam_price_for,
+)
 
 KEYSHOP_NOTE = (
     "Keyshops are third-party key resellers (grey market). "
@@ -141,15 +146,16 @@ def deal_verdict(
     appid = resolved.appid
     if appid is None and resolved.id_type == "slug":
         appid = confirm_appid(prices.title, ctx.steam)
+    store = fetch_store(ctx, [appid] if appid is not None else [])  # one fetch
     out: dict[str, Any] = {
         "game": _game(resolved, prices),
         "currency": prices.currency,
         "channels": _channels(verdicts(prices, near_pct)),
         "best": _best(prices),
         "keyshop_note": KEYSHOP_NOTE,
-        "ratings": ratings_for(ctx, appid, resolved.id_type),
+        "ratings": ratings_for(ctx, appid, resolved.id_type, store),
     }
-    steam_price = steam_price_for(ctx, appid)
+    steam_price = steam_price_for(ctx, appid, store)
     if steam_price is not None:
         out["steam_price"] = steam_price
     owned = owned_for(ctx, appid, prices.title)
@@ -184,6 +190,30 @@ def is_good_price(
 
 
 # -- price_check_list --------------------------------------------------------
+
+
+def _rank(
+    vs: dict[Channel, ChannelVerdict], choice: ChannelChoice, title: str
+) -> tuple[int, int, Decimal, str]:
+    """Qualifiers first, then lowest % above low in the chosen channels.
+
+    Games with no comparable low in those channels go last, by title.
+    """
+    chosen = list(vs) if choice == "either" else [choice]
+    pcts: list[Decimal] = []
+    for ch in chosen:
+        v = vs[ch]
+        if v.pct_above_low is not None:
+            pcts.append(v.pct_above_low)
+        elif v.verdict == "at_low":
+            pcts.append(Decimal(0))  # a zero low that is matched
+    qualifies = bool(qualifying_channels(vs, choice))
+    return (
+        0 if qualifies else 1,
+        0 if pcts else 1,
+        min(pcts) if pcts else Decimal(0),
+        title.casefold(),
+    )
 
 
 def _fetch_groups(
@@ -271,8 +301,9 @@ def price_check_list(
         groups.setdefault(resolved.id_type, []).append(resolved)
     priced, unfetched, meta = _fetch_groups(ctx, groups)
 
-    ranked: list[tuple[tuple[int, Decimal], dict[str, Any]]] = []
+    ranked: list[tuple[tuple, dict[str, Any], ResolvedGame]] = []
     total = Decimal(0)
+    counted = 0
     for resolved in to_price:
         key = (resolved.id_type, resolved.id)
         prices = priced.get(key)
@@ -306,15 +337,27 @@ def price_check_list(
         best = best_price(prices)
         if best is not None:
             total += best[1]
-        ranked.append((sort_key(vs, channel), entry))
+            counted += 1
+        ranked.append((_rank(vs, channel, prices.title), entry, resolved))
 
-    ranked.sort(key=lambda pair: pair[0])  # stable: ties keep input order
+    ranked.sort(key=lambda row: row[0])
+    # Ratings for the whole list come from one batched GetItems call.
+    store = fetch_store(ctx, [r.appid for _, _, r in ranked if r.appid is not None])
+    for _, entry, resolved in ranked:
+        entry["ratings"] = ratings_for(
+            ctx, resolved.appid, resolved.id_type, store, with_metacritic=False
+        )
     out.update(
         {
-            "results": [entry for _, entry in ranked],
+            "results": [entry for _, entry, _ in ranked],
             "unpriced": unpriced,
             "excluded_owned": excluded,
             "total_best": str(total.quantize(_CENT)),
+            "total_best_note": (
+                "sum of each priced game's lowest price across retail and "
+                "keyshop; games without a price are not counted "
+                f"({counted} of {len(ranked) + len(unpriced)} priced)"
+            ),
             "meta": _meta(meta),
         }
     )
