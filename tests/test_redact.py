@@ -33,3 +33,23 @@ def test_filter_redacts_records_logged_by_httpx2(caplog):
         'HTTP Request: GET %s "200 OK"', "https://api.gg.deals/v1/x/?key=s3cr3t"
     )
     assert "s3cr3t" not in caplog.text and "key=***" in caplog.text
+
+
+def test_child_logger_record_is_redacted(caplog):
+    install_log_redaction(["s3cr3t"])
+    caplog.set_level(logging.WARNING)
+    logging.getLogger("ggdeals_mcp_lobster.x").warning(
+        "url %s", "https://api.gg.deals/v1/x?key=s3cr3t"
+    )
+    assert "s3cr3t" not in caplog.text and "key=***" in caplog.text
+
+
+def test_install_twice_keeps_both_secrets(caplog):
+    install_log_redaction(["first-secret"])
+    install_log_redaction(["second-secret"])
+    caplog.set_level(logging.WARNING)
+    logging.getLogger("ggdeals_mcp_lobster.y").warning(
+        "tokens %s and %s", "first-secret", "second-secret"
+    )
+    assert "first-secret" not in caplog.text
+    assert "second-secret" not in caplog.text

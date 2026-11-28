@@ -6,6 +6,9 @@ _URL_RE = re.compile(r"https?://[^\s\"'<>]+")
 _KEY_RE = re.compile(r"(?i)([?&]key=)[^&#\s\"'<>]*")
 _MASK = "***"
 
+# Secrets read by the single installed record factory.
+_secrets: set[str] = set()
+
 
 def redact_url(url: str) -> str:
     """Replace the value of the `key` query parameter with ***."""
@@ -20,26 +23,34 @@ def redact_text(text: str, secret: str | None) -> str:
     return text
 
 
-class _RedactionFilter(logging.Filter):
-    def __init__(self, secrets: Sequence[str]) -> None:
-        super().__init__()
-        self._secrets = [s for s in secrets if s]
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        message = redact_text(record.getMessage(), None)
-        for secret in self._secrets:
-            message = redact_text(message, secret)
-        record.msg = message
-        record.args = None
-        return True
+def _redact_record(record: logging.LogRecord) -> None:
+    try:
+        message = record.getMessage()
+    except Exception:  # noqa: BLE001 - malformed log call; leave the record alone
+        return
+    message = redact_text(message, None)
+    for secret in _secrets:
+        message = redact_text(message, secret)
+    record.msg = message
+    record.args = ()
 
 
 def install_log_redaction(secrets: Sequence[str]) -> None:
-    """Quiet the httpx2 logger and redact secrets from root and httpx2 log records."""
-    httpx_logger = logging.getLogger("httpx2")
-    httpx_logger.setLevel(logging.WARNING)
-    new_filter = _RedactionFilter(secrets)
-    for logger in (logging.getLogger(), httpx_logger):
-        for old in [f for f in logger.filters if isinstance(f, _RedactionFilter)]:
-            logger.removeFilter(old)
-        logger.addFilter(new_filter)
+    """Quiet the httpx2 logger and redact secrets from every log record.
+
+    Redaction happens when each record is created, so it covers all loggers.
+    Safe to call repeatedly: secrets accumulate and the factory is wrapped once.
+    """
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
+    _secrets.update(s for s in secrets if s)
+    previous = logging.getLogRecordFactory()
+    if getattr(previous, "_ggdeals_redacting", False):
+        return
+
+    def factory(*args, **kwargs) -> logging.LogRecord:
+        record = previous(*args, **kwargs)
+        _redact_record(record)
+        return record
+
+    factory._ggdeals_redacting = True  # type: ignore[attr-defined]
+    logging.setLogRecordFactory(factory)
