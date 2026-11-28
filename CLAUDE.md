@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 An MCP server that exposes the official GG.deals API (game prices, historical lows, bundles) as tools. It is meant for anyone to install, on any OS.
 
-**Status:** docs only; no code yet. Decided so far:
+**Status:** implemented (thirteen tools, stdio). Not yet on PyPI. Decided:
 
 - Python ≥ 3.11, built on the official `mcp` SDK 2.x, where the old `FastMCP` class is now `MCPServer` (`from mcp.server.mcpserver import MCPServer`). Distributed via PyPI as `ggdeals-mcp-lobster` (also the GitHub repository name), so users run it with `uvx ggdeals-mcp-lobster` (preferred) or a plain pip/pipx install. The name was unclaimed on PyPI as of 2026-11-28.
 - Design spec: `docs/superpowers/specs/2026-11-22-bargain-hunter-design.md` (approved; its "Versions checked" table holds the dependency floors).
@@ -14,7 +14,30 @@ An MCP server that exposes the official GG.deals API (game prices, historical lo
 - Roadmap, not code: MCP Skills (until the extension leaves beta) and Steam-native ownership. See the spec's "Roadmap" section. The local checkout folder is still named `ggdeals-mcp`.
 - API key lookup order: OS keyring (`keyring`, service `ggdeals-mcp-lobster`, entry `api_key`) → `GGDEALS_API_KEY` environment variable → `.env` in the user config folder → `./.env`. It is never a tool argument and is never echoed. `.env` files are git-ignored; `.env.example` is the template.
 
-Once the project is scaffolded, add a Commands section (build, lint, test, single test) and an Architecture section. Each command must be run once before it goes in this file.
+## Commands
+
+Each command below was run once before being listed.
+
+- `uv sync`: install the project and dev tools.
+- `uv run pytest`: the default suite (excludes `live` and `steam_live`).
+- `uv run pytest tests/test_pricing.py::test_at_low_near_low_above -v`: one test.
+- `uv run pytest -m steam_live`: hits the real, keyless Steam services; weekly in CI. A failure means a Steam endpoint changed, so fix the parser.
+- `uv run ruff check .` and `uv run ruff format --check .`: lint and format check.
+- `uv run ggdeals-mcp-lobster < /dev/null`: start the server over stdio; it exits when stdin closes.
+- `uv run pytest -m live -s`: needs `GGDEALS_API_KEY` and spends real quota; run it by hand with the user, never in CI.
+
+CI (`.github/workflows/ci.yml`) runs a uv job and a pip job on Linux, Windows and macOS with Python 3.11 and 3.15.
+
+## Architecture
+
+`src/ggdeals_mcp_lobster/`: clients, then workflows, then `server.py`.
+
+- **Clients:** `ggdeals.py` (GG.deals: dedupe, batching, quota, cache, redaction), `steam.py` (four undocumented Steam services, each validated strictly and isolated by a circuit breaker), `owned.py` (optional Playnite Bridge), with `cache.py` (SQLite), `quota.py` (ledger in the same file), `credentials.py` (key lookup) and `context.py` (shared `AppContext`).
+- **Workflows** (`workflows/`): orchestration and arithmetic, returning plain dicts; `pricing.py` and `bundles_math.py` are pure.
+- **`server.py`:** thin `MCPServer` tool definitions (thirteen tools), boundary validation (`INVALID_INPUT`) and error-to-result mapping. Failures are returned as `is_error` results, never raised.
+- **Boundary rules:** redact the key and Playnite token everywhere (`redact.py`; never log or return a URL with `key=`); reserve quota with `QuotaLedger.reserve(n)` before every request; money is `Decimal` and a `null` price stays `None`; any Steam failure becomes `SteamUnavailable`, which degrades one feature and never crashes a tool.
+- **Fixtures:** `tests/fixtures/` holds GG.deals responses built from the official examples, Steam responses captured 2026-11-22, and Playnite Bridge-shaped responses, all sanitised. HTTP is tested with `httpx2.MockTransport`.
+- **Known limitation:** SDK-level type errors (a non-integer `limit`) come back as plain SDK text, not this server's JSON error body.
 
 ## API reference
 
