@@ -49,7 +49,7 @@
 - Cache lifetimes: GG.deals prices 3600 s; GG.deals bundles by ID or slug 21600 s; active-bundle pages 1800 s; Steam details 86400 s; Steam search and query 3600 s; Playnite owned list 43200 s (a stale copy up to 604800 s old is used when Playnite is unreachable).
 
 **Playnite (optional)**
-- Off unless `PLAYNITE_BRIDGE_URL` is set (env, then the two `.env` files). No default URL.
+- Off unless `PLAYNITE_BRIDGE_URL` is set (env, then the user-config `.env` only; never `./.env`, so an untrusted working directory cannot redirect the token). No default URL.
 - Token lookup mirrors the key: keyring (`service="ggdeals-mcp-lobster"`, `username="playnite_token"`), then `PLAYNITE_BRIDGE_TOKEN`, then the two `.env` files.
 - The token is a secret exactly like the API key: never in a result, exception, log line or the cache file. It travels only in the `Authorization: Bearer` header.
 - Owned flags always say "per Playnite". `exclude_owned` drops only `owned_on_steam`; `family_shared` and `owned_elsewhere` are flagged, never dropped. Only SteamLibrary entries (plugin `cb91dfc9-b977-43bf-8e70-55f46e410fab`) with source `Steam` are owned on Steam.
@@ -203,7 +203,7 @@ def test_steam_unavailable_message_names_feature_not_url():
   - `find_secret(username: str, env_var: str, *, environ: Mapping[str, str] | None = None, config_dir: Path | None = None, cwd: Path | None = None, keyring_get: Callable[[str, str], str | None] | None = None) -> KeyLookup`: the shared lookup (keyring → env var → user-config `.env` → `./.env`).
   - `find_api_key(**kw) -> KeyLookup` = `find_secret("api_key", "GGDEALS_API_KEY", **kw)`.
   - `find_playnite_token(**kw) -> KeyLookup` = `find_secret("playnite_token", "PLAYNITE_BRIDGE_TOKEN", **kw)`.
-  - `find_setting(env_var: str, *, environ=None, config_dir=None, cwd=None) -> str | None`: env var, then the two `.env` files; no keyring. Used for `PLAYNITE_BRIDGE_URL`.
+  - `find_setting(env_var: str, *, environ=None, config_dir=None) -> str | None`: env var, then the user-config `.env` only; never `./.env`; no keyring. Used for `PLAYNITE_BRIDGE_URL`.
   - Constants `SERVICE = "ggdeals-mcp-lobster"`, `USERNAME = "api_key"`, `ENV_VAR = "GGDEALS_API_KEY"`, `PLAYNITE_USERNAME = "playnite_token"`, `PLAYNITE_TOKEN_ENV = "PLAYNITE_BRIDGE_TOKEN"`, `PLAYNITE_URL_ENV = "PLAYNITE_BRIDGE_URL"`.
 
 - [ ] **Step 1: Failing tests.** Each test injects `keyring_get`, `environ`, `config_dir=tmp/a` and `cwd=tmp/b`:

@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 
+from ggdeals_mcp_lobster import credentials
 from ggdeals_mcp_lobster.credentials import (
     ENV_VAR,
     PLAYNITE_TOKEN_ENV,
@@ -132,20 +133,31 @@ def test_playnite_token_uses_its_own_names(tmp_path):
     assert result.source == "user_env_file"
 
 
-def test_find_setting_env_then_files_no_keyring(tmp_path):
-    a, b = _dirs(tmp_path)
+def test_find_setting_env_then_files_no_keyring(tmp_path, monkeypatch):
+    a, _ = _dirs(tmp_path)
     (a / ".env").write_text(f"{PLAYNITE_URL_ENV}=http://file\n")
+
+    def boom(*args, **kwargs):
+        raise AssertionError("keyring must not be called")
+
+    monkeypatch.setattr(credentials.keyring, "get_password", boom)
 
     assert (
         find_setting(
-            PLAYNITE_URL_ENV,
-            environ={PLAYNITE_URL_ENV: "http://env"},
-            config_dir=a,
-            cwd=b,
+            PLAYNITE_URL_ENV, environ={PLAYNITE_URL_ENV: "http://env"}, config_dir=a
         )
         == "http://env"
     )
-    assert (
-        find_setting(PLAYNITE_URL_ENV, environ={}, config_dir=a, cwd=b) == "http://file"
-    )
-    assert find_setting("NOPE", environ={}, config_dir=a, cwd=b) is None
+    assert find_setting(PLAYNITE_URL_ENV, environ={}, config_dir=a) == "http://file"
+    assert find_setting("NOPE", environ={}, config_dir=a) is None
+
+
+def test_find_setting_ignores_cwd_env(tmp_path, monkeypatch):
+    a, b = _dirs(tmp_path)
+    (b / ".env").write_text(f"{PLAYNITE_URL_ENV}=http://evil\n")
+    monkeypatch.chdir(b)
+    assert find_setting(PLAYNITE_URL_ENV, environ={}, config_dir=a) is None
+
+
+def test_keylookup_repr_hides_key(tmp_path):
+    assert "secret" not in repr(KeyLookup("secret", "env", tmp_path))
