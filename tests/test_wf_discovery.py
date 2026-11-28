@@ -218,3 +218,50 @@ def test_similar_one_batched_items_call_for_candidates(tmp_path):
     w = similar_world(ids=(2001, 2002, 2003))
     similar_deals(make_ctx(tmp_path, w), parse_game("1001"))
     assert w.getitems_calls == [[SEED], [2001, 2002, 2003]]
+
+
+def test_find_game_negative_limit_returns_nothing(tmp_path):
+    w = World()
+    w.search_items = [
+        {"id": i, "name": f"G{i}", "type": "app", "platforms": {"windows": True}}
+        for i in (1, 2, 3)
+    ]
+    out = find_game(make_ctx(tmp_path, w), "g", limit=-1)
+    assert out["matches"] == []
+
+
+def test_similar_candidates_getitems_failure_uses_search_wording(tmp_path):
+    w = similar_world()
+    ctx = make_ctx(tmp_path, w)
+    ctx.steam.items(
+        [SEED]
+    )  # seed cached, so the candidates' call is the one that fails
+    w.down.add("getitems")
+    with pytest.raises(ToolError) as err:
+        similar_deals(ctx, parse_game("1001"))
+    assert err.value.code == "STEAM_UNAVAILABLE"
+    assert "similar-game search" in err.value.message
+    assert w.records() == 0
+
+
+def test_similar_slug_seed_with_search_down_is_steam_unavailable(tmp_path):
+    w = similar_world()
+    w.prices["by-slug"]["seed-game"] = gp("Seed", "seed-game", "5.00", None)
+    w.down.add("storesearch")
+    with pytest.raises(ToolError) as err:
+        similar_deals(make_ctx(tmp_path, w), parse_game("slug:seed-game"))
+    assert err.value.code == "STEAM_UNAVAILABLE"
+    assert "title search" in err.value.message
+
+
+def test_similar_owned_results_do_not_stop_relaxation(tmp_path):
+    w = similar_world(ids=(2001, 2002, 2003, 2004, 2005))
+    w.query_results[frozenset({1, 2})] = [2004, 2005]
+    owned = FakeOwned(steam={2001, 2002})
+    out = similar_deals(
+        make_ctx(tmp_path, w, owned=owned), parse_game("1001"), max_records=2
+    )
+    assert [sorted(q) for q in w.queries] == [[1, 2, 3], [1, 2]]
+    assert out["tags_used"] == [1, 2]
+    assert out["excluded_owned_count"] == 2
+    assert not {"2001", "2002"} & set(sent(w))

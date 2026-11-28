@@ -25,17 +25,24 @@ def _is_url(raw: str) -> bool:
     )
 
 
-def confirm_appid(title: str, steam: SteamClient) -> int | None:
-    """The appid only for an exact case-insensitive name match, else None."""
-    try:
-        items = steam.search(title)
-    except SteamUnavailable:
-        return None
+def exact_appid(title: str, steam: SteamClient) -> int | None:
+    """The appid only for an exact case-insensitive name match, else None.
+
+    Raises SteamUnavailable when the search itself fails.
+    """
     wanted = title.casefold()
-    for item in items:
+    for item in steam.search(title):
         if item.name.casefold() == wanted:
             return item.appid
     return None
+
+
+def confirm_appid(title: str, steam: SteamClient) -> int | None:
+    """Like exact_appid, but a failed search reads as no match."""
+    try:
+        return exact_appid(title, steam)
+    except SteamUnavailable:
+        return None
 
 
 def _pick(title: str, items: list[SearchItem]) -> SearchItem | None:

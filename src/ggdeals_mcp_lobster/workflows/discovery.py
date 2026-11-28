@@ -3,6 +3,7 @@
 Steam finds and ranks candidates (no GG.deals records); GG.deals prices them.
 """
 
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
@@ -17,12 +18,18 @@ from ..pricing import (
     sort_key,
     verdicts,
 )
-from ..resolve import confirm_appid, resolve
+from ..resolve import exact_appid, resolve
 from ..steam import StoreItem
-from .ratings import dollars, fetch_store, owned_for, owned_gap, ratings_for
+from .ratings import (
+    NO_SLUG_MATCH,
+    dollars,
+    fetch_store,
+    owned_for,
+    owned_gap,
+    ratings_for,
+)
 from .verdict import best_dict, channels_dict, merge_meta, meta_dict
 
-_NO_SLUG_MATCH = "no confirmed Steam match for slug"
 _SEED_TAGS = 5  # tags that define "similar"
 _QUERY_TAG_STEPS = (3, 2, 1)  # AND-ed tag sets, widest filter first
 
@@ -51,9 +58,17 @@ def resolve_seed(
             "no GG.deals quota left to look this slug up; try again after the reset time",
             result.meta.reset_at,
         )
-    appid = None if prices is None else confirm_appid(prices.title, ctx.steam)
+    appid = None
+    failure: SteamUnavailable | None = None
+    if prices is not None:
+        try:
+            appid = exact_appid(prices.title, ctx.steam)
+        except SteamUnavailable as exc:
+            failure = exc
+    if failure is not None:
+        raise ToolError("STEAM_UNAVAILABLE", failure.user_message("title search"))
     if appid is None:
-        raise ToolError("NOT_FOUND", f"{_NO_SLUG_MATCH}; {tool} needs a Steam app ID")
+        raise ToolError("NOT_FOUND", f"{NO_SLUG_MATCH}; {tool} needs a Steam app ID")
     return appid, resolved.resolved_from, result.meta
 
 
@@ -64,7 +79,7 @@ def find_game(ctx: AppContext, title: str, limit: int = 10) -> dict[str, Any]:
     failure: SteamUnavailable | None = None
     found = []
     try:
-        found = ctx.steam.search(title, limit)
+        found = ctx.steam.search(title, max(limit, 0))[: max(limit, 0)]
     except SteamUnavailable as exc:
         failure = exc
     if failure is not None:
@@ -89,9 +104,11 @@ def find_game(ctx: AppContext, title: str, limit: int = 10) -> dict[str, Any]:
 
 
 def _candidates(
-    ctx: AppContext, tagids: list[int], count: int
+    ctx: AppContext, tagids: list[int], count: int, drop: Callable[[int], bool]
 ) -> tuple[list[int], list[int]]:
     """Discounted games sharing the seed's tags, relaxing the AND filter stepwise.
+
+    `drop` removes the seed and owned games; only survivors count toward `count`.
 
     Returns (appids in first-seen order, tag set of the last query that ran).
     """
@@ -105,7 +122,8 @@ def _candidates(
         tried.append(subset)
         used = subset
         for appid in ctx.steam.query_discounted(subset, count):
-            merged.setdefault(appid)
+            if appid not in merged and not drop(appid):
+                merged[appid] = None
         if len(merged) >= count:
             break
     return list(merged), used
@@ -166,41 +184,49 @@ def similar_deals(
         "seed": {"appid": seed_id, "name": seed.name, "resolved_from": how}
     }
 
+    drop_owned = exclude_owned and ctx.owned.configured
+    if exclude_owned and not ctx.owned.configured:
+        out["owned_unavailable"] = "Playnite not configured"
+    owned_ids: set[int] = set()
+
+    def drop(appid: int) -> bool:
+        """Drop the seed and owned games before any GG.deals call."""
+        nonlocal drop_owned
+        if appid == seed_id:
+            return True
+        if not drop_owned:
+            return False
+        flags = ctx.owned.flags(appid, None)
+        if flags is None:
+            out["owned_unavailable"] = owned_gap(ctx)
+            drop_owned = False  # no list yet: nothing can be dropped
+            return False
+        if flags.owned_on_steam:
+            owned_ids.add(appid)
+            return True
+        return False
+
     failure: SteamUnavailable | None = None
-    found: list[int] = []
+    candidates: list[int] = []
     used: list[int] = []
     try:
-        found, used = _candidates(ctx, seed.tagids, cap + 1)
+        candidates, used = _candidates(ctx, seed.tagids, cap + 1, drop)
     except SteamUnavailable as exc:
         failure = exc
     if failure is not None:
         raise ToolError(
             "STEAM_UNAVAILABLE", failure.user_message("similar-game search")
         )
-
-    # Drop the seed, then games already owned on Steam, before any GG.deals call.
-    drop_owned = exclude_owned and ctx.owned.configured
-    if exclude_owned and not ctx.owned.configured:
-        out["owned_unavailable"] = "Playnite not configured"
-    candidates: list[int] = []
-    owned_count = 0
-    for appid in found:
-        if appid == seed_id:
-            continue
-        if drop_owned:
-            flags = ctx.owned.flags(appid, None)
-            if flags is None:
-                out["owned_unavailable"] = owned_gap(ctx)
-                drop_owned = False  # no list yet: nothing can be dropped
-            elif flags.owned_on_steam:
-                owned_count += 1
-                continue
-        candidates.append(appid)
+    owned_count = len(owned_ids)
 
     # One batched GetItems call: tags to rank by, ratings to filter by.
     store = fetch_store(ctx, candidates)
     if store.failure is not None:
-        raise ToolError("STEAM_UNAVAILABLE", store.failure)
+        raise ToolError(
+            "STEAM_UNAVAILABLE",
+            "similar-game search is unavailable right now because Steam did not "
+            "respond usefully.",
+        )
     wanted = set(seed.tagids[:_SEED_TAGS])
 
     def shared(appid: int) -> int:

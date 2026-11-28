@@ -76,7 +76,9 @@ def test_edition_unpriced_content_gives_none_not_false(tmp_path):
     assert bundle["cheaper_than_contents"] is None
     assert [u["appid"] for u in bundle["unpriced_contents"]] == [EXTRA]
     assert bundle["contents"][1]["best"] is None
-    assert bundle["contents_sum"] == "9.50"  # the priced part only, never free
+    assert bundle["contents_sum"] is None  # never the sum as if the gap were free
+    assert bundle["priced_contents_sum"] == "9.50"
+    assert bundle["priced_contents"] == "1 of 2"
 
 
 def test_edition_respects_max_records(tmp_path):
@@ -132,3 +134,22 @@ def test_edition_steam_down_names_the_service(tmp_path, service):
         edition_value(make_ctx(tmp_path, w), parse_game(str(BASE)))
     assert err.value.code == "STEAM_UNAVAILABLE"
     assert service in err.value.message
+
+
+def test_edition_delisted_app_is_not_found(tmp_path):
+    w = edition_world()
+    del w.apps[BASE]
+    with pytest.raises(ToolError) as err:
+        edition_value(make_ctx(tmp_path, w), parse_game(str(BASE)))
+    assert err.value.code == "NOT_FOUND"
+    assert "no store data" in err.value.message
+
+
+def test_edition_slug_seed_with_search_down_is_steam_unavailable(tmp_path):
+    w = edition_world()
+    w.prices["by-slug"]["some-game"] = gp("Some Game", "some-game", "5.00", None)
+    w.down.add("storesearch")
+    with pytest.raises(ToolError) as err:
+        edition_value(make_ctx(tmp_path, w), parse_game("slug:some-game"))
+    assert err.value.code == "STEAM_UNAVAILABLE"
+    assert "title search" in err.value.message

@@ -70,26 +70,36 @@ def edition_value(
     appid, how, seed_meta = resolve_seed(ctx, ref, "edition_value")
 
     failure: SteamUnavailable | None = None
+    item = None
     try:
         item = ctx.steam.items([appid]).get(appid)
-        options = item.purchase_options if item else []
-        packages = _unique([o.packageid for o in options if o.packageid])
-        bundles = _unique([o.bundleid for o in options if o.bundleid])
-        included = ctx.steam.included(packages, bundles) if options else {}
-        content_ids = _unique(
-            [a for inc in included.values() for a in inc.included_appids]
-        )
-        names = {a: s.name for a, s in ctx.steam.items(content_ids).items()}
-        dlc = ctx.steam.appdetails(appid).dlc
     except SteamUnavailable as exc:
         failure = exc
+    if failure is None and item is None:
+        raise ToolError("NOT_FOUND", "Steam has no store data for this game")
+    options = item.purchase_options if item else []
+    packages = _unique([o.packageid for o in options if o.packageid])
+    bundles = _unique([o.bundleid for o in options if o.bundleid])
+    included: dict = {}
+    content_ids: list[int] = []
+    dlc: list[int] = []
+    names: dict[int, str] = {}
+    if failure is None:
+        try:
+            included = ctx.steam.included(packages, bundles) if options else {}
+            content_ids = _unique(
+                [a for inc in included.values() for a in inc.included_appids]
+            )
+            names = {a: s.name for a, s in ctx.steam.items(content_ids).items()}
+            dlc = ctx.steam.appdetails(appid).dlc
+        except SteamUnavailable as exc:
+            failure = exc
     if failure is not None:
         raise ToolError(
             "STEAM_UNAVAILABLE",
             failure.user_message(f"edition lookup ({failure.service})"),
         )
-    if item is None:
-        raise ToolError("NOT_FOUND", "Steam has no store data for this game")
+    assert item is not None
 
     # One budget across sub, bundle, then app lookups, in that order.
     priced = _Prices(ctx, max(max_records, 0), [seed_meta], {}, {})
@@ -137,7 +147,9 @@ def edition_value(
             "name": opt.name,
             "best": best,
             "contents": contents,
-            "contents_sum": str(total) if counted else None,
+            "contents_sum": str(total) if contents and not unpriced else None,
+            "priced_contents_sum": str(total) if counted else None,
+            "priced_contents": f"{counted} of {len(contents)}",
             "unpriced_contents": unpriced,
             "cheaper_than_contents": cheaper,
         }
