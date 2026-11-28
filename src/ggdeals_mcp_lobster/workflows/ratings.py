@@ -15,7 +15,7 @@ from ..steam import StoreItem
 
 STEAM_PRICE_LABEL = "Steam store price (not used for the verdict)"
 _CENT = Decimal("0.01")
-_NO_SLUG_MATCH = "no confirmed Steam match for slug"
+NO_SLUG_MATCH = "no confirmed Steam match for slug"
 _NOT_SINGLE_APP = "ratings need a single Steam app; this is a sub/bundle"
 
 
@@ -64,7 +64,7 @@ def ratings_for(
     """
     if appid is None:
         return _empty_ratings(
-            _NOT_SINGLE_APP if id_type in ("sub", "bundle") else _NO_SLUG_MATCH
+            _NOT_SINGLE_APP if id_type in ("sub", "bundle") else NO_SLUG_MATCH
         )
     store = store or fetch_store(ctx, [appid])
     if store.failure is not None:
