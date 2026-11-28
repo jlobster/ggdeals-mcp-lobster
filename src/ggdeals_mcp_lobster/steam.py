@@ -107,7 +107,7 @@ class _SearchRow(_Wire):
     type: str
     price: _SearchPrice | None = None
     platforms: _SearchPlatforms
-    metascore: str = ""
+    metascore: str | None = None
 
 
 class _SearchResponse(_Wire):
@@ -162,7 +162,7 @@ class _FailedRow(_Wire):
 
 class _GetItemsResponse(_Wire):
     class _Body(_Wire):
-        store_items: list[dict[str, Any]] = Field(default_factory=list)
+        store_items: list[dict[str, Any]] | None = None
 
     response: _Body
 
@@ -171,9 +171,14 @@ class _QueryId(_Wire):
     appid: int
 
 
+class _QueryMetadata(_Wire):
+    total_matching_records: int
+
+
 class _QueryResponse(_Wire):
     class _Body(_Wire):
-        ids: list[_QueryId] = Field(default_factory=list)
+        metadata: _QueryMetadata
+        ids: list[_QueryId] | None = None
 
     response: _Body
 
@@ -311,7 +316,11 @@ class SteamClient:
                 name=row.name,
                 type=row.type,
                 price_cents=row.price.final if row.price else None,
-                metascore=int(row.metascore) if row.metascore.isdigit() else None,
+                metascore=(
+                    int(row.metascore)
+                    if row.metascore and row.metascore.isdigit()
+                    else None
+                ),
                 windows=row.platforms.windows,
             )
             for row in data.items[:limit]
@@ -331,9 +340,12 @@ class SteamClient:
             {"input_json": json.dumps(payload, separators=(",", ":"))},
             _GetItemsResponse,
         )
+        if data.response.store_items is None and ids:
+            # Requested IDs but no store_items key at all: drift, not "no results".
+            raise self._fail("getitems", "response did not match the expected shape")
         rows: list[_StoreRow] = []
         invalid = False
-        for raw in data.response.store_items:
+        for raw in data.response.store_items or []:
             try:
                 if _FailedRow.model_validate(raw).success != 1:
                     continue  # an unknown or unavailable ID: absent, not an error
@@ -432,6 +444,10 @@ class SteamClient:
         return result
 
     def query_discounted(self, tagids: list[int], count: int) -> list[int]:
+        """Return appids of discounted games; every tag must match.
+
+        Pass fewer tags to widen the result.
+        """
         key = f"{','.join(str(t) for t in sorted(tagids))}|{count}"
         cached = self._cache.get(_SOURCE, "query", _REGION, key, _TTL_SEARCH)
         if (
@@ -461,7 +477,10 @@ class SteamClient:
             {"input_json": json.dumps(payload, separators=(",", ":"))},
             _QueryResponse,
         )
-        ids = [row.appid for row in data.response.ids]
+        if data.response.ids is None and data.response.metadata.total_matching_records:
+            # Matches reported but no ids key: drift. Never cache an empty list for it.
+            raise self._fail("query", "response did not match the expected shape")
+        ids = [row.appid for row in data.response.ids or []]
         self._cache.put(_SOURCE, "query", _REGION, key, ids)
         return ids
 

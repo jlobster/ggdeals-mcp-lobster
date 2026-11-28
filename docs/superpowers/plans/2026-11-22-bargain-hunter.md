@@ -629,7 +629,8 @@ The Bridge's shape was checked against a live library on 2026-11-28; the spec's 
     - `cheaper_than_contents` is `None` if any content is unpriced.
     - If any Steam call fails, raise `STEAM_UNAVAILABLE` naming the service.
   - `similar_deals(ctx, ref, channel: ChannelChoice = "either", near_pct=DEFAULT_NEAR_PCT, min_review_pct: int | None = None, min_reviews: int | None = None, max_price: Decimal | None = None, limit: int = 10, max_records: int = 50, exclude_owned: bool = True) -> dict` returns `{seed, tags_used, results: [{appid, title, url, qualifying_channels, channels, best, ratings, owned}], considered, excluded_no_rating, excluded_owned_count, meta}`.
-    - Use the seed's top 5 tagids, query `count = max_records + 1`, drop the seed itself and (with `exclude_owned` and Playnite configured) every `owned_on_steam` appid **before pricing**, then price at most `max_records` app IDs.
+    - Tag query (ruling 2026-11-28, Task 7 review): `query_discounted` requires ALL given tags (Steam ANDs separate tag groups). Query with the seed's top 3 tagids; if that returns fewer than `max_records + 1` candidates, re-query with the top 2, then the top 1, merging results in that order (no duplicates). Report `tags_used` as the tag set of the last query that ran. Rank candidates first by how many of the seed's top 5 tags they share (from `items` tagids), then by the sort below. Steam queries spend no GG.deals records.
+    - Query `count = max_records + 1` per query, drop the seed itself and (with `exclude_owned` and Playnite configured) every `owned_on_steam` appid **before pricing**, then price at most `max_records` app IDs.
     - A `sub`/`bundle` seed raises `NOT_FOUND` ("similar_deals needs a single Steam app").
     - Filter by `qualifying_channels(…, channel)` being non-empty, `max_price` against the best qualifying channel's current price, and the ratings floors.
     - Sort by `sort_key`, then `review_pct` descending.
@@ -646,6 +647,7 @@ The Bridge's shape was checked against a live library on 2026-11-28; the spec's 
   - `test_similar_excludes_seed_and_caps_records`
   - `test_similar_rating_filter_without_ratings_excludes_and_counts`
   - `test_similar_steam_down_is_steam_unavailable`
+  - `test_similar_relaxes_tags_visibly`: 3-tag query returns 2 candidates, 2-tag query returns more; `tags_used` shows 2 tags; candidates sharing more seed tags rank first.
   - `test_similar_excludes_owned_before_pricing`: owned candidates never appear in the `ids=` sent to GG.deals, and `excluded_owned_count` counts them.
 - [ ] **Step 2: Run** `uv run pytest tests/test_wf_discovery.py tests/test_wf_editions.py -v`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
