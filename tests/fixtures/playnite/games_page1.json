@@ -1,0 +1,7 @@
+{"total": 6, "offset": 0, "limit": 5000, "games": [
+  {"id": "11111111-1111-4111-8111-111111111111", "name": "Portal 2", "source": "Steam", "hidden": false},
+  {"id": "22222222-2222-4222-8222-222222222222", "name": "Portal", "source": "Steam", "hidden": false},
+  {"id": "33333333-3333-4333-8333-333333333333", "name": "Hades", "source": "Epic", "hidden": false},
+  {"id": "44444444-4444-4444-8444-444444444444", "name": "A Hat in Time", "source": "Steam Family Sharing", "hidden": false},
+  {"id": "55555555-5555-4555-8555-555555555555", "name": "April Pick", "source": "April 2024", "hidden": false}
+]}
