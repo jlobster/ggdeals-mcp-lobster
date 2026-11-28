@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 from .models import Bundle, BundleTier, BundleTierGame
@@ -12,7 +12,7 @@ from .models import Bundle, BundleTier, BundleTierGame
 BundleStatus = Literal["active", "upcoming", "ended"]
 
 _CENT = Decimal("0.01")
-_GAME_URL = re.compile(r"^https://gg\.deals/game/([^/?#]+)/?$")
+_GAME_URL = re.compile(r"https://gg\.deals/game/([^/?#]+)/?")
 
 
 def bundle_status(b: Bundle, now: datetime) -> BundleStatus:
@@ -57,7 +57,7 @@ def per_game_cost(b: Bundle, i: int) -> Decimal | None:
     count = tier.games_count if tier.games_count is not None else len(tier_games(b, i))
     if not count:
         return None
-    return (tier.price / count).quantize(_CENT)
+    return (tier.price / count).quantize(_CENT, rounding=ROUND_HALF_UP)
 
 
 def cheapest_tier_with(b: Bundle, game_url: str) -> int | None:
@@ -68,5 +68,5 @@ def cheapest_tier_with(b: Bundle, game_url: str) -> int | None:
 
 
 def slug_from_url(url: str) -> str | None:
-    m = _GAME_URL.match(url)
+    m = _GAME_URL.fullmatch(url)
     return m.group(1) if m else None
