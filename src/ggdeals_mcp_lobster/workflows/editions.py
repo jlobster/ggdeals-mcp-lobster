@@ -11,7 +11,7 @@ from ..ggdeals import IdType
 from ..models import GamePrices, ResultMeta
 from ..pricing import best_price
 from .discovery import resolve_seed
-from .verdict import _best, _meta, merge_meta
+from .verdict import best_dict, merge_meta, meta_dict
 
 _BEYOND = "not priced: beyond max_records"
 _QUOTA = "not priced: GG.deals quota exhausted"
@@ -53,7 +53,7 @@ class _Prices:
         picked = None if prices is None else best_price(prices)
         if picked is None:
             return None, None
-        return _best(prices), picked[1]  # type: ignore[arg-type]
+        return best_dict(prices), picked[1]  # type: ignore[arg-type]
 
     def why(self, id_type: IdType, ident: int) -> str:
         return self.reasons.get((id_type, ident), "no current price")
@@ -158,5 +158,5 @@ def edition_value(
         "options": out_options,
         "dlc": dlc_out,
         "beyond_max_records": priced.beyond,
-        "meta": _meta(merge_meta(*priced.metas)),
+        "meta": meta_dict(merge_meta(*priced.metas)),
     }

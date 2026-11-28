@@ -87,7 +87,7 @@ def ratings_for(
     }
 
 
-def _dollars(cents: int | None) -> str | None:
+def dollars(cents: int | None) -> str | None:
     return None if cents is None else str((Decimal(cents) / 100).quantize(_CENT))
 
 
@@ -102,8 +102,8 @@ def steam_price_for(
     if store.failure is not None or item is None or item.steam_price_cents is None:
         return None
     return {
-        "price": _dollars(item.steam_price_cents),
-        "original_price": _dollars(item.steam_original_cents),
+        "price": dollars(item.steam_price_cents),
+        "original_price": dollars(item.steam_original_cents),
         "discount_pct": item.steam_discount_pct,
         "label": STEAM_PRICE_LABEL,
     }

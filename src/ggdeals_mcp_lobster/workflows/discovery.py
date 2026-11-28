@@ -19,8 +19,8 @@ from ..pricing import (
 )
 from ..resolve import confirm_appid, resolve
 from ..steam import StoreItem
-from .ratings import _dollars, fetch_store, owned_for, owned_gap, ratings_for
-from .verdict import _best, _channels, _meta, merge_meta
+from .ratings import dollars, fetch_store, owned_for, owned_gap, ratings_for
+from .verdict import best_dict, channels_dict, merge_meta, meta_dict
 
 _NO_SLUG_MATCH = "no confirmed Steam match for slug"
 _SEED_TAGS = 5  # tags that define "similar"
@@ -75,13 +75,13 @@ def find_game(ctx: AppContext, title: str, limit: int = 10) -> dict[str, Any]:
                 "appid": m.appid,
                 "name": m.name,
                 "type": m.type,
-                "steam_price": _dollars(m.price_cents),
+                "steam_price": dollars(m.price_cents),
                 "metacritic": m.metascore,
                 "windows": m.windows,
             }
             for m in found
         ],
-        "meta": _meta(ResultMeta()),
+        "meta": meta_dict(ResultMeta()),
     }
 
 
@@ -242,16 +242,16 @@ def similar_deals(
                 "title": prices.title,
                 "url": prices.url,
                 "qualifying_channels": qualifying,
-                "channels": _channels(vs),
-                "best": _best(prices),
+                "channels": channels_dict(vs),
+                "best": best_dict(prices),
                 "shared_tags": shared(appid),
                 "ratings": ratings,
                 "owned": owned_for(ctx, appid, prices.title),
             }
             order = (
-                -shared(appid),
                 sort_key(vs, channel),
                 -(ratings["review_pct"] if ratings["review_pct"] is not None else -1),
+                prices.title.casefold(),
             )
             rows.append((order, entry))
     rows.sort(key=lambda row: row[0])
@@ -265,7 +265,7 @@ def similar_deals(
             "not_priced_quota": not_fetched,
             "excluded_no_rating": no_rating,
             "excluded_owned_count": owned_count,
-            "meta": _meta(merge_meta(*metas)),
+            "meta": meta_dict(merge_meta(*metas)),
         }
     )
     return out

@@ -24,7 +24,7 @@ from ..owned import OwnedUnavailable
 from ..pricing import ChannelChoice, best_price
 from ..resolve import resolve
 from .ratings import owned_gap
-from .verdict import merge_meta
+from .verdict import merge_meta, meta_dict
 
 _TENTH = Decimal("0.1")
 _MAX_CANDIDATES = 10
@@ -44,10 +44,6 @@ def _iso(value: datetime | None) -> str | None:
 
 def _s(value: Decimal | None) -> str | None:
     return None if value is None else str(value)
-
-
-def _meta(meta: ResultMeta) -> dict[str, Any]:
-    return meta.model_dump(mode="json")
 
 
 def _ref(b: Bundle) -> dict[str, Any]:
@@ -249,7 +245,7 @@ def bundle_check(
             "last_seen": _iso(max(ended_dates)) if ended_dates else None,
             "cheapest_tier_ever": _s(min(ever)) if ever else None,
         },
-        "meta": _meta(merge_meta(*metas)),
+        "meta": meta_dict(merge_meta(*metas)),
     }
 
 
@@ -300,7 +296,7 @@ def bundles_ending_soon(
             )
         )
     rows.sort(key=lambda row: (row[0], row[1]["title"].casefold()))
-    return {"bundles": [row for _, row in rows], "meta": _meta(meta)}
+    return {"bundles": [row for _, row in rows], "meta": meta_dict(meta)}
 
 
 # -- evaluate_bundle ---------------------------------------------------------
@@ -435,5 +431,5 @@ def evaluate_bundle(
             "build_your_own": any(t.games_count is not None for t in tiers),
         },
         "tiers": out_tiers,
-        "meta": _meta(merge_meta(*metas)),
+        "meta": meta_dict(merge_meta(*metas)),
     }
