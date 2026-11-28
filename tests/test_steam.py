@@ -400,3 +400,72 @@ def test_included_cache_keyed_by_kind(tmp_path):
     second = client.included([390036], [61368])
     assert len(calls) == 1
     assert second == first
+
+
+def test_getitems_skips_unsuccessful_rows(tmp_path):
+    body = fixture("getitems_apps.json")
+    body["response"]["store_items"].append({"id": 999, "success": 2})
+    client, _ = make(tmp_path, json_handler(body))
+    items = client.items([1145350, 999])
+    assert list(items) == [1145350]
+
+
+def test_getitems_missing_store_items_trips(tmp_path):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx2.Response(200, json={"response": {}})
+
+    client, _ = make(tmp_path, handler)
+    with pytest.raises(SteamUnavailable):
+        client.items([1145350])
+    with pytest.raises(SteamUnavailable, match="temporarily disabled"):
+        client.items([620])
+    assert len(calls) == 1
+
+
+def test_getitems_empty_store_items_is_fine(tmp_path):
+    client, _ = make(tmp_path, json_handler({"response": {"store_items": []}}))
+    assert client.items([1145350]) == {}
+
+
+def test_query_missing_ids_with_nonzero_total_trips(tmp_path):
+    body = fixture("query_discounted.json")
+    del body["response"]["ids"]
+    client, cache = make(tmp_path, json_handler(body))
+    with pytest.raises(SteamUnavailable):
+        client.query_discounted([1716], 5)
+    with pytest.raises(SteamUnavailable, match="temporarily disabled"):
+        client.query_discounted([1716], 5)
+    assert cache.get("steam", "query", "us", "1716|5", 3600) is None
+
+
+def test_query_zero_total_without_ids_is_empty(tmp_path):
+    body = {"response": {"metadata": {"total_matching_records": 0}}}
+    client, _ = make(tmp_path, json_handler(body))
+    assert client.query_discounted([1716], 5) == []
+
+
+def test_appdetails_success_false_raises_without_tripping(tmp_path):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        appid = request.url.params["appids"]
+        if appid == "1":
+            return httpx2.Response(200, json={"1": {"success": False}})
+        return httpx2.Response(200, json=fixture("appdetails_1145350.json"))
+
+    client, _ = make(tmp_path, handler)
+    with pytest.raises(SteamUnavailable, match="no details"):
+        client.appdetails(1)
+    assert client.appdetails(1145350).name == "Hades II"
+    assert len(calls) == 2
+
+
+def test_search_tolerates_null_metascore(tmp_path):
+    body = fixture("storesearch_hades.json")
+    body["items"][0]["metascore"] = None
+    client, _ = make(tmp_path, json_handler(body))
+    assert client.search("hades")[0].metascore is None
