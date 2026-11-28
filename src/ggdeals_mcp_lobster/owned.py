@@ -7,7 +7,7 @@ import time
 import unicodedata
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 import httpx2
@@ -108,6 +108,7 @@ class OwnedList:
     elsewhere_by_title: dict[str, list[str]]
     fetched_at: float
     stale: bool = False
+    incomplete: int = 0  # detail fetches that failed; 0 means complete
 
 
 @dataclass
@@ -142,6 +143,7 @@ def _serialize(lst: OwnedList) -> dict[str, Any]:
         "elsewhere_by_appid": {str(k): v for k, v in lst.elsewhere_by_appid.items()},
         "elsewhere_by_title": lst.elsewhere_by_title,
         "fetched_at": lst.fetched_at,
+        "incomplete": lst.incomplete,
     }
 
 
@@ -161,6 +163,7 @@ def _deserialize(value: Any) -> OwnedList | None:
                 for k, v in value["elsewhere_by_title"].items()
             },
             fetched_at=float(value["fetched_at"]),
+            incomplete=int(value.get("incomplete", 0)),
         )
     except (KeyError, TypeError, ValueError, AttributeError):
         return None
@@ -291,7 +294,7 @@ class OwnedSource:
         with self._load_lock:
             if not force:
                 cached = self._read_list(LIST_TTL)
-                if cached is not None:
+                if cached is not None and cached.incomplete == 0:
                     self._publish(cached)
                     return cached
             with self._state:
@@ -304,6 +307,9 @@ class OwnedSource:
                     built = self._build()
                 except _Failure as f:
                     reason = str(f)
+                except Exception as exc:
+                    self._record_unexpected(exc)
+                    raise
             finally:
                 with self._state:
                     self._loading = False
@@ -311,7 +317,13 @@ class OwnedSource:
                 self._cache.put(*_LIST_KEY, _serialize(built))
                 self._publish(built)
                 with self._state:
-                    self._reachable, self._error = True, None
+                    self._reachable = True
+                    self._error = (
+                        f"{built.incomplete} of {self._total} details failed; "
+                        "owned flags may be missing some games"
+                        if built.incomplete
+                        else None
+                    )
                 return built
             with self._state:
                 self._reachable, self._error = False, reason
@@ -321,6 +333,12 @@ class OwnedSource:
                 self._publish(stale)
                 return stale
         raise OwnedUnavailable(reason or "Playnite Bridge unavailable")
+
+    def _record_unexpected(self, exc: Exception) -> None:
+        # Type name only: the exception text could carry a secret.
+        with self._state:
+            self._reachable = None
+            self._error = f"unexpected error while loading ({type(exc).__name__})"
 
     def _build(self) -> OwnedList:
         games = self._list_games()
@@ -358,7 +376,9 @@ class OwnedSource:
         # Rebuilding from the current listing drops GUIDs that are gone.
         self._cache.put(*_MAP_KEY, details)
 
-        lst = OwnedList(set(), set(), set(), set(), {}, {}, self._clock())
+        lst = OwnedList(
+            set(), set(), set(), set(), {}, {}, self._clock(), incomplete=len(failures)
+        )
         for g in games:
             source = g.get("source") if isinstance(g.get("source"), str) else ""
             title = (
@@ -384,9 +404,9 @@ class OwnedSource:
                 if title:
                     lst.family_titles.add(title)
             elif kind == "elsewhere" and label:
-                if appid is not None:
+                if appid is not None:  # matched by app ID, else by title
                     _add(lst.elsewhere_by_appid, appid, label)
-                if title:
+                elif title:
                     _add(lst.elsewhere_by_title, title, label)
         return lst
 
@@ -411,6 +431,7 @@ class OwnedSource:
         except OwnedUnavailable:
             pass  # recorded in status()
         except Exception as exc:  # noqa: BLE001 - never kill the thread noisily
+            self._record_unexpected(exc)
             logger.warning("Playnite load failed (%s)", type(exc).__name__)
         finally:
             with self._state:
@@ -419,6 +440,18 @@ class OwnedSource:
     # -- reading ------------------------------------------------------------
 
     def current(self) -> OwnedList | None:
+        """The last built list, aged on read: None past STALE_MAX, stale past LIST_TTL."""
+        lst = self._raw_current()
+        if lst is None:
+            return None
+        age = self._clock() - lst.fetched_at
+        if age > STALE_MAX:
+            return None
+        if age > LIST_TTL and not lst.stale:
+            return replace(lst, stale=True)  # copy; shared sets are read-only
+        return lst
+
+    def _raw_current(self) -> OwnedList | None:
         if not self.configured:
             return None
         with self._state:
@@ -427,9 +460,7 @@ class OwnedSource:
         cached = self._read_list(STALE_MAX)
         with self._state:
             if self._list is None:
-                if cached is not None:
-                    cached.stale = self._clock() - cached.fetched_at > LIST_TTL
-                    self._list = cached
+                self._list = cached
                 self._cache_checked = True
             return self._list
 
@@ -466,7 +497,11 @@ class OwnedSource:
                 reachable=self._reachable,
                 steam_count=len(lst.steam_appids) if lst else None,
                 family_count=len(lst.family_appids) if lst else None,
-                elsewhere_count=len(lst.elsewhere_by_title) if lst else None,
+                elsewhere_count=(
+                    len(lst.elsewhere_by_title) + len(lst.elsewhere_by_appid)
+                    if lst
+                    else None
+                ),
                 age_seconds=int(self._clock() - lst.fetched_at) if lst else None,
                 error=self._error,
             )

@@ -394,3 +394,67 @@ def test_cached_list_available_to_new_instance_without_http(tmp_path):
     )
     assert other.current() is not None
     assert other.flags(620, None).owned_on_steam
+
+
+def test_in_memory_list_ages_out(tmp_path):
+    src, bridge, _, clock = make(tmp_path)
+    src.load()
+    assert src.current().stale is False
+    clock.now += 13 * 3600
+    assert src.current().stale is True
+    assert src.flags(620, None).owned_on_steam
+    clock.now += 7 * 86400 - 13 * 3600 + 86400
+    bridge.fail = httpx2.ConnectError("down")
+    with pytest.raises(OwnedUnavailable):
+        src.load(force=True)
+    assert src.current() is None
+    assert src.flags(620, None) is None
+
+
+def test_partial_failure_marks_incomplete_and_retries_on_plain_load(tmp_path):
+    src, bridge, *_ = make(tmp_path)
+    real = bridge.handler
+    src._http = mock_http(
+        lambda r: (
+            httpx2.Response(500, json={}) if r.url.path.endswith(G_FAMILY) else real(r)
+        )
+    )
+    lst = src.load()
+    assert lst.incomplete == 1
+    assert src.status().error == (
+        "1 of 4 details failed; owned flags may be missing some games"
+    )
+    src._http = mock_http(real)
+    bridge.requests.clear()
+    lst = src.load()  # plain load re-lists because the cached list is incomplete
+    assert bridge.detail_guids == [G_FAMILY]
+    assert lst.incomplete == 0 and 977950 in lst.family_appids
+    assert src.status().error is None
+    bridge.requests.clear()
+    src.load()
+    assert bridge.requests == []
+
+
+def test_humble_key_with_link_matches_by_appid_not_title(tmp_path):
+    src, *_ = make(tmp_path)
+    lst = src.load()
+    assert lst.elsewhere_by_appid == {400: [HUMBLE_KEY_LABEL]}
+    assert "portal" not in lst.elsewhere_by_title
+    assert src.flags(None, "Portal").owned_elsewhere == []
+    assert src.flags(400, None).owned_elsewhere == [HUMBLE_KEY_LABEL]
+
+
+def test_unexpected_error_is_recorded_without_its_text(tmp_path):
+    src, _, cache, _ = make(tmp_path)
+    cache.put("playnite", "details", "-", "map", {G_PORTAL2: {"source": "Steam"}})
+    with pytest.raises(KeyError):
+        src.load()
+    st = src.status()
+    assert st.reachable is None
+    assert st.error == "unexpected error while loading (KeyError)"
+    assert "kind" not in st.error
+    assert src.start_background_load() is True
+    src._thread.join(10)
+    st = src.status()
+    assert st.loading is False and st.reachable is None
+    assert st.error == "unexpected error while loading (KeyError)"
