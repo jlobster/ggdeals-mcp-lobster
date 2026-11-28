@@ -1,0 +1,26 @@
+{
+  "response": {
+    "metadata": {
+      "total_matching_records": 9261,
+      "start": 0,
+      "count": 5
+    },
+    "ids": [
+      {
+        "appid": 3042580
+      },
+      {
+        "appid": 3043020
+      },
+      {
+        "appid": 3043370
+      },
+      {
+        "appid": 3043960
+      },
+      {
+        "appid": 3044420
+      }
+    ]
+  }
+}
