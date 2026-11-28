@@ -1,0 +1,403 @@
+openapi: 3.1.0
+info:
+  title: GG.deals API
+  version: "1"
+  summary: Game prices, historical lows and bundles from GG.deals.
+  description: |
+    Unofficial OpenAPI description of the public GG.deals API, written from the
+    official documentation at https://gg.deals/api/ as of 2026-11-22. When this
+    file and the official docs disagree, the official docs are correct.
+
+    Rate limits: the Prices and Bundles APIs share one quota per key, 100 records
+    per minute and 1000 per hour. Each ID or slug counts as one record; each
+    `/bundles/active/` request counts as one record; invalid requests count too.
+    A request that asks for more records than remain fails with 429 and returns
+    no partial data.
+
+    Security note: the API key is a query parameter, so it appears in every
+    request URL and in the `next`/`previous` pagination URLs that
+    `/bundles/active/` returns. Redact it before logging any URL.
+  license:
+    name: MIT
+    identifier: MIT
+externalDocs:
+  description: Official GG.deals API documentation
+  url: https://gg.deals/api/
+servers:
+  - url: https://api.gg.deals/v1
+security:
+  - apiKey: []
+tags:
+  - name: prices
+    description: Current and historical lowest prices
+  - name: bundles
+    description: Bundles containing a game, and active bundles
+  - name: redirections
+    description: Web redirects from a Steam ID to a GG.deals page (not part of the API host)
+
+paths:
+  /prices/by-steam-app-id/:
+    get:
+      operationId: getPricesBySteamAppId
+      tags: [prices]
+      summary: Prices by Steam App ID
+      parameters:
+        - $ref: "#/components/parameters/Ids"
+        - $ref: "#/components/parameters/Region"
+      responses:
+        "200": { $ref: "#/components/responses/Prices" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /prices/by-steam-sub-id/:
+    get:
+      operationId: getPricesBySteamSubId
+      tags: [prices]
+      summary: Prices by Steam Sub (package) ID
+      parameters:
+        - $ref: "#/components/parameters/Ids"
+        - $ref: "#/components/parameters/Region"
+      responses:
+        "200": { $ref: "#/components/responses/Prices" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /prices/by-steam-bundle-id/:
+    get:
+      operationId: getPricesBySteamBundleId
+      tags: [prices]
+      summary: Prices by Steam Bundle ID
+      parameters:
+        - $ref: "#/components/parameters/Ids"
+        - $ref: "#/components/parameters/Region"
+      responses:
+        "200": { $ref: "#/components/responses/Prices" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /prices/by-slug/:
+    get:
+      operationId: getPricesBySlug
+      tags: [prices]
+      summary: Prices by GG.deals game slug
+      parameters:
+        - $ref: "#/components/parameters/Slugs"
+        - $ref: "#/components/parameters/Region"
+      responses:
+        "200": { $ref: "#/components/responses/Prices" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /bundles/by-steam-app-id/:
+    get:
+      operationId: getBundlesBySteamAppId
+      tags: [bundles]
+      summary: Bundles containing a game, by Steam App ID
+      parameters:
+        - $ref: "#/components/parameters/Ids"
+        - $ref: "#/components/parameters/Region"
+      responses:
+        "200": { $ref: "#/components/responses/Bundles" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /bundles/by-steam-sub-id/:
+    get:
+      operationId: getBundlesBySteamSubId
+      tags: [bundles]
+      summary: Bundles containing a package, by Steam Sub ID
+      parameters:
+        - $ref: "#/components/parameters/Ids"
+        - $ref: "#/components/parameters/Region"
+      responses:
+        "200": { $ref: "#/components/responses/Bundles" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /bundles/by-steam-bundle-id/:
+    get:
+      operationId: getBundlesBySteamBundleId
+      tags: [bundles]
+      summary: Bundles containing a Steam bundle, by Steam Bundle ID
+      parameters:
+        - $ref: "#/components/parameters/Ids"
+        - $ref: "#/components/parameters/Region"
+      responses:
+        "200": { $ref: "#/components/responses/Bundles" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /bundles/by-slug/:
+    get:
+      operationId: getBundlesBySlug
+      tags: [bundles]
+      summary: Bundles containing a game, by GG.deals game slug
+      parameters:
+        - $ref: "#/components/parameters/Slugs"
+        - $ref: "#/components/parameters/Region"
+      responses:
+        "200": { $ref: "#/components/responses/Bundles" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /bundles/active/:
+    get:
+      operationId: getActiveBundles
+      tags: [bundles]
+      summary: All currently active bundles (paginated)
+      description: |
+        Each request counts as one record. Follow `data.next` / `data.previous`
+        as given; never construct `cursor` or `offset`. Those URLs contain the
+        API key. A cursor is valid for one hour from the initial request.
+      parameters:
+        - $ref: "#/components/parameters/Region"
+        - name: cursor
+          in: query
+          required: false
+          description: Pagination token taken from a `next`/`previous` URL.
+          schema: { type: string }
+        - name: offset
+          in: query
+          required: false
+          description: Position in the result set; used with `cursor`, taken from a `next`/`previous` URL.
+          schema: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: A page of active bundles.
+          headers:
+            x-ratelimit-limit: { $ref: "#/components/headers/RateLimitLimit" }
+            x-ratelimit-remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+            x-ratelimit-reset: { $ref: "#/components/headers/RateLimitReset" }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { const: true }
+                  data: { $ref: "#/components/schemas/ActiveBundlesPage" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /steam/{kind}/{id}/:
+    servers:
+      - url: https://gg.deals
+    get:
+      operationId: redirectFromSteamId
+      tags: [redirections]
+      summary: Redirect from a Steam ID to the GG.deals page
+      description: |
+        A web URL, not an API call: no key. Limited to 10 requests per minute
+        and 300 per hour, with stricter anti-bot protection (a challenge page
+        may be served instead). Prefer the `url` field from the Prices API.
+      security: []
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema: { type: string, enum: [app, sub, bundle] }
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "3XX":
+          description: Redirect to the GG.deals game or pack page. The docs don't say which 3xx status is used.
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: query
+      name: key
+      description: Personal API key, generated in GG.deals account settings.
+
+  parameters:
+    Ids:
+      name: ids
+      in: query
+      required: true
+      description: Comma-separated numeric Steam IDs, at most 100.
+      style: form
+      explode: false
+      schema:
+        type: array
+        minItems: 1
+        maxItems: 100
+        items: { type: integer, minimum: 1 }
+    Slugs:
+      name: slugs
+      in: query
+      required: true
+      description: Comma-separated GG.deals game slugs (the last segment of gg.deals/game/<slug>/), at most 100.
+      style: form
+      explode: false
+      schema:
+        type: array
+        minItems: 1
+        maxItems: 100
+        items: { type: string, minLength: 1 }
+    Region:
+      name: region
+      in: query
+      required: false
+      description: Regional store data and currency. Defaults to the US when omitted.
+      schema: { $ref: "#/components/schemas/Region" }
+
+  headers:
+    RateLimitLimit:
+      description: Total records allowed in the current window.
+      schema: { type: integer }
+    RateLimitRemaining:
+      description: Records remaining in the current window.
+      schema: { type: integer }
+    RateLimitReset:
+      description: Timestamp when the window resets (the docs don't specify the unit).
+      schema: { type: integer }
+
+  responses:
+    Prices:
+      description: Prices keyed by the requested ID (as a string) or slug; `null` for unknown items.
+      headers:
+        x-ratelimit-limit: { $ref: "#/components/headers/RateLimitLimit" }
+        x-ratelimit-remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+        x-ratelimit-reset: { $ref: "#/components/headers/RateLimitReset" }
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [success, data]
+            properties:
+              success: { const: true }
+              data:
+                type: object
+                additionalProperties:
+                  oneOf:
+                    - $ref: "#/components/schemas/GamePrices"
+                    - type: "null"
+    Bundles:
+      description: Bundles keyed by the requested ID (as a string) or slug; `null` for unknown items.
+      headers:
+        x-ratelimit-limit: { $ref: "#/components/headers/RateLimitLimit" }
+        x-ratelimit-remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+        x-ratelimit-reset: { $ref: "#/components/headers/RateLimitReset" }
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [success, data]
+            properties:
+              success: { const: true }
+              data:
+                type: object
+                additionalProperties:
+                  oneOf:
+                    - $ref: "#/components/schemas/GameBundles"
+                    - type: "null"
+    TooManyRequests:
+      description: |
+        Rate limit exceeded, or the request asked for more records than remain.
+        No partial data is returned.
+      headers:
+        x-ratelimit-limit: { $ref: "#/components/headers/RateLimitLimit" }
+        x-ratelimit-remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+        x-ratelimit-reset: { $ref: "#/components/headers/RateLimitReset" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  schemas:
+    Region:
+      type: string
+      enum: [au, be, br, ca, ch, de, dk, es, eu, fi, fr, gb, ie, it, nl, no, pl, se, us]
+    Price:
+      description: Decimal amount as a string, e.g. "19.99"; null when there is no data.
+      type: [string, "null"]
+    UtcDateTime:
+      description: UTC date and time formatted "YYYY-MM-DD HH:MM:SS" (not ISO 8601).
+      type: string
+      pattern: '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$'
+    GamePrices:
+      type: object
+      required: [title, url, prices]
+      properties:
+        title: { type: string }
+        url: { type: string, format: uri, description: "GG.deals /game/ or /pack/ page" }
+        prices:
+          type: object
+          required: [currentRetail, currentKeyshops, historicalRetail, historicalKeyshops, currency]
+          properties:
+            currentRetail: { $ref: "#/components/schemas/Price" }
+            currentKeyshops: { $ref: "#/components/schemas/Price" }
+            historicalRetail: { $ref: "#/components/schemas/Price" }
+            historicalKeyshops: { $ref: "#/components/schemas/Price" }
+            currency: { type: string, description: "Currency code for all four prices, e.g. USD" }
+    GameBundles:
+      type: object
+      required: [title, url, bundles]
+      properties:
+        title: { type: string }
+        url: { type: string, format: uri }
+        bundles:
+          type: array
+          items: { $ref: "#/components/schemas/Bundle" }
+    Bundle:
+      type: object
+      required: [title, url, dateFrom, dateTo, tiers]
+      properties:
+        title: { type: string }
+        url:
+          description: GG.deals news article about the bundle; null if none.
+          type: [string, "null"]
+          format: uri
+        dateFrom: { $ref: "#/components/schemas/UtcDateTime" }
+        dateTo:
+          description: End date; null if there is no known end date.
+          oneOf:
+            - $ref: "#/components/schemas/UtcDateTime"
+            - type: "null"
+        tiers:
+          type: array
+          items: { $ref: "#/components/schemas/BundleTier" }
+    BundleTier:
+      type: object
+      required: [price, currency, gamesCount, games]
+      properties:
+        price:
+          type: string
+          pattern: '^\d+\.\d{2}$'
+          description: Tier price with two decimal places.
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        gamesCount:
+          description: |
+            "Build your own" bundles: how many games the buyer picks from `games`.
+            null for standard bundles (all listed games included).
+          type: [integer, "null"]
+          minimum: 1
+        games:
+          type: array
+          items: { $ref: "#/components/schemas/BundleTierGame" }
+    BundleTierGame:
+      type: object
+      required: [title, url]
+      properties:
+        title: { type: string }
+        url: { type: string, format: uri }
+    ActiveBundlesPage:
+      type: object
+      required: [previous, next, totalCount, bundles]
+      properties:
+        previous:
+          description: Full URL of the previous page (contains the API key); null on the first page.
+          type: [string, "null"]
+          format: uri
+        next:
+          description: Full URL of the next page (contains the API key); null on the last page.
+          type: [string, "null"]
+          format: uri
+        totalCount: { type: integer, minimum: 0 }
+        bundles:
+          type: array
+          items: { $ref: "#/components/schemas/Bundle" }
+    ErrorResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { const: false }
+        data:
+          type: object
+          required: [name, message, code, status]
+          properties:
+            name: { type: string, examples: ["Too Many Requests"] }
+            message: { type: string }
+            code: { type: integer, examples: [429] }
+            status: { type: integer, examples: [429] }
