@@ -162,7 +162,19 @@ def test_similar_relaxes_tags_visibly(tmp_path):
     assert [sorted(q) for q in w.queries] == [[1, 2, 3], [1, 2]]
     assert out["tags_used"] == [1, 2]
     assert sent(w) == ["2003", "2001", "2004", "2002", "2005"]
-    assert [r["appid"] for r in out["results"]][:2] == [2003, 2001]
+    assert "2006" not in sent(w) and "2007" not in sent(w)  # lowest overlap unpriced
+
+
+def test_similar_results_ordered_by_pct_above_low_not_overlap(tmp_path):
+    w = similar_world(ids=())
+    hit(w, 2001, retail="10.50", tags=[1, 2, 3])  # 3 shared, 5% above low
+    hit(w, 2002, retail="10.00", tags=[1, 2])  # 2 shared, at low
+    hit(w, 2003, retail="10.00", pct=95, tags=[1])  # 1 shared, at low, better rated
+    w.query_results[frozenset({1, 2, 3})] = [2001, 2002, 2003]
+    out = similar_deals(make_ctx(tmp_path, w), parse_game("1001"), channel="retail")
+    assert sent(w) == ["2001", "2002", "2003"]  # priced by overlap
+    assert [r["appid"] for r in out["results"]] == [2003, 2002, 2001]
+    assert [r["shared_tags"] for r in out["results"]] == [1, 2, 3]
 
 
 def test_similar_excludes_owned_before_pricing(tmp_path):

@@ -65,7 +65,7 @@ def _s(value: Decimal | None) -> str | None:
     return None if value is None else str(value)
 
 
-def _meta(meta: ResultMeta) -> dict[str, Any]:
+def meta_dict(meta: ResultMeta) -> dict[str, Any]:
     return meta.model_dump(mode="json")
 
 
@@ -78,7 +78,7 @@ def _game(resolved: ResolvedGame, prices: GamePrices) -> dict[str, Any]:
     }
 
 
-def _channels(vs: dict[Channel, ChannelVerdict]) -> dict[str, Any]:
+def channels_dict(vs: dict[Channel, ChannelVerdict]) -> dict[str, Any]:
     return {
         ch: {
             "current": _s(v.current),
@@ -90,7 +90,7 @@ def _channels(vs: dict[Channel, ChannelVerdict]) -> dict[str, Any]:
     }
 
 
-def _best(prices: GamePrices) -> dict[str, str] | None:
+def best_dict(prices: GamePrices) -> dict[str, str] | None:
     best = best_price(prices)
     return None if best is None else {"channel": best[0], "price": str(best[1])}
 
@@ -150,8 +150,8 @@ def deal_verdict(
     out: dict[str, Any] = {
         "game": _game(resolved, prices),
         "currency": prices.currency,
-        "channels": _channels(verdicts(prices, near_pct)),
-        "best": _best(prices),
+        "channels": channels_dict(verdicts(prices, near_pct)),
+        "best": best_dict(prices),
         "keyshop_note": KEYSHOP_NOTE,
         "ratings": ratings_for(ctx, appid, resolved.id_type, store),
     }
@@ -161,7 +161,7 @@ def deal_verdict(
     owned = owned_for(ctx, appid, prices.title)
     if owned is not None:
         out["owned"] = owned
-    out["meta"] = _meta(meta)
+    out["meta"] = meta_dict(meta)
     return out
 
 
@@ -185,7 +185,7 @@ def is_good_price(
         "historical_low": _s(v.low),
         "pct_above_low": _s(v.pct_above_low),
         "verdict": v.verdict,
-        "meta": _meta(meta),
+        "meta": meta_dict(meta),
     }
 
 
@@ -325,9 +325,9 @@ def price_check_list(
             },
             "matched_by": resolved.matched_by,
             "currency": prices.currency,
-            "channels": _channels(vs),
+            "channels": channels_dict(vs),
             "qualifying_channels": qualifying_channels(vs, channel),
-            "best": _best(prices),
+            "best": best_dict(prices),
         }
         if owned is not None:
             entry["owned"] = owned
@@ -358,7 +358,7 @@ def price_check_list(
                 "keyshop; games without a price are not counted "
                 f"({counted} of {len(ranked) + len(unpriced)} priced)"
             ),
-            "meta": _meta(meta),
+            "meta": meta_dict(meta),
         }
     )
     return out
@@ -376,7 +376,7 @@ def _dump(result: FetchResult[Any]) -> dict[str, Any]:
             for item_id, item in result.items.items()
         },
         "unfetched": list(result.unfetched),
-        "meta": _meta(result.meta),
+        "meta": meta_dict(result.meta),
     }
 
 
