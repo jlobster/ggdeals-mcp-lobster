@@ -11,6 +11,7 @@ Not affiliated with GG.deals or Valve. Steam is a trademark of Valve.
 - [The thirteen tools](#the-thirteen-tools)
 - [Naming a game](#naming-a-game)
 - [Limitations](#limitations)
+- [Verification](#verification)
 - [Optional: Playnite owned-game filtering](#optional-playnite-owned-game-filtering)
 - [Which features depend on Steam](#which-features-depend-on-steam)
 - [Quota and cache](#quota-and-cache)
@@ -213,6 +214,15 @@ Every result says how your input was read: `resolved_from` echoes what you gave,
 - **Keyshops are the grey market.** Keyshop prices come from third-party resellers of Steam keys. They are often cheaper than retail and sometimes riskier. The tools show retail and keyshop prices side by side so you can decide.
 - **Steam's own endpoints are undocumented.** Ratings, title search, edition contents and similar-game discovery use public Steam web services that Valve does not document and may change without notice. When one breaks, the features that need it say so and everything else keeps working (see [Which features depend on Steam](#which-features-depend-on-steam)). A weekly CI job tests those endpoints.
 - **The API rate limit is shared and counted per record** (see [Quota and cache](#quota-and-cache)).
+
+## Verification
+
+Checked live on 2026-11-28:
+
+- **GG.deals US prices:** for three games, the US keyshop prices from the API matched the cheapest keyshop offer on gg.deals with the US region selected. EU results differed, so GG.deals applies the region filter. This check relies on GG.deals' US filter, as noted above.
+- **GG.deals rate limit:** `x-ratelimit-reset` is a Unix timestamp in seconds for the next minute. Most multi-tier bundles list every game in each tier; the server handles both list styles.
+- **Steam:** the store endpoints the server uses returned the expected fields, tags came back ordered by weight, and one batched lookup of more than 150 apps worked.
+- **Playnite:** tested against a real library of about 4,600 games. Steam-owned, family-shared and other-store games were classified separately, hidden games were included, and a repeat load within 12 hours came from the cache.
 
 ## Optional: Playnite owned-game filtering
 
