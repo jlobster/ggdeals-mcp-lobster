@@ -16,7 +16,7 @@ An MCP server that exposes the official GG.deals API (game prices, historical lo
 
 ## Commands
 
-Each command below was run once before being listed.
+Each command below was run once before being listed. Commands with `< /dev/null` are for a POSIX shell (Git Bash on Windows).
 
 - `uv sync`: install the project and dev tools.
 - `uv run pytest`: the default suite (excludes `live` and `steam_live`).
