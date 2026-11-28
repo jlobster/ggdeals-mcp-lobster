@@ -1,0 +1,265 @@
+import json
+import time
+
+import anyio
+import pytest
+from mcp.client import Client
+from wf_world import World, gp, make_ctx
+
+from ggdeals_mcp_lobster import __main__ as entry
+from ggdeals_mcp_lobster import server as server_mod
+from ggdeals_mcp_lobster.credentials import KeyLookup
+from ggdeals_mcp_lobster.owned import OwnedSource
+from ggdeals_mcp_lobster.server import create_server
+from ggdeals_mcp_lobster.workflows.status import refresh_owned, status
+
+pytestmark = pytest.mark.anyio
+
+TOOLS = {
+    "find_game",
+    "deal_verdict",
+    "bundle_check",
+    "edition_value",
+    "similar_deals",
+    "evaluate_bundle",
+    "bundles_ending_soon",
+    "price_check_list",
+    "is_good_price",
+    "status",
+    "refresh_owned",
+    "lookup_prices",
+    "lookup_bundles",
+}
+TOKEN = "PLAYTOKEN-abc123"
+
+
+def world():
+    w = World()
+    w.prices["by-steam-app-id"]["620"] = gp("Portal 2", "portal-2", "9.99", "4.00")
+    w.prices["by-steam-sub-id"]["7877"] = gp(
+        "Portal Pack", "portal-pack", "5.00", "3.00"
+    )
+    return w
+
+
+async def call(server, name, **args):
+    async with Client(server) as client:
+        return await client.call_tool(name, args)
+
+
+def body(result):
+    return json.loads(result.content[0].text)
+
+
+def playnite_ctx(tmp_path, w):
+    ctx = make_ctx(tmp_path, w)
+
+    def handler(request):
+        import httpx2
+
+        return httpx2.Response(500, text=f"denied {TOKEN}")
+
+    from conftest import mock_http
+
+    ctx.owned = OwnedSource(
+        "http://bridge.invalid",
+        KeyLookup(TOKEN, "env", tmp_path / ".env"),
+        ctx.cache,
+        http=mock_http(handler),
+    )
+    return ctx
+
+
+async def test_lists_thirteen_tools_with_readonly_annotations(tmp_path):
+    server = create_server(make_ctx(tmp_path, world()))
+    async with Client(server) as client:
+        listed = await client.list_tools()
+        instructions = client.instructions
+    tools = {t.name: t for t in listed.tools}
+    assert set(tools) == TOOLS
+    for name, tool in tools.items():
+        assert tool.annotations.read_only_hint is True
+        assert tool.annotations.open_world_hint is (name != "status")
+    assert "never ask the user for the api key" in instructions.lower()
+    assert tools["price_check_list"].description
+    assert "app ID" in tools["price_check_list"].description
+
+
+async def test_game_param_accepts_url_and_prefix_forms(tmp_path):
+    w = world()
+    server = create_server(make_ctx(tmp_path, w))
+    async with Client(server) as client:
+        r1 = await client.call_tool(
+            "deal_verdict", {"game": "https://store.steampowered.com/app/620/"}
+        )
+        r2 = await client.call_tool("deal_verdict", {"game": "sub:7877"})
+    assert not r1.is_error and not r2.is_error
+    assert w.gg_ids("by-steam-app-id") == [["620"]]
+    assert w.gg_ids("by-steam-sub-id") == [["7877"]]
+
+
+async def test_deal_verdict_end_to_end(tmp_path):
+    w = world()
+    server = create_server(make_ctx(tmp_path, w))
+    result = await call(server, "deal_verdict", game="620", near_pct="0.2")
+    assert not result.is_error
+    data = body(result)
+    assert data["game"]["title"] == "Portal 2"
+    assert data["meta"]["region"] == "us"
+    assert result.structured_content == data
+
+
+async def test_status_never_contains_key(tmp_path):
+    ctx = make_ctx(tmp_path, world())
+    text = json.dumps(status(ctx))
+    assert "FAKEKEY" not in text
+    data = status(ctx)
+    assert data["key_configured"] is True
+    assert data["key_source"] == "env"
+    assert data["region"] == "us"
+    assert data["playnite"]["configured"] is False
+    assert "available" in data["quota"]
+    result = await call(create_server(ctx), "status")
+    assert "FAKEKEY" not in result.content[0].text
+
+
+async def test_status_and_errors_never_contain_playnite_token(tmp_path):
+    w = world()
+    ctx = playnite_ctx(tmp_path, w)
+    server = create_server(ctx)
+    texts = []
+    texts.append(json.dumps(status(ctx)))
+    out = refresh_owned(ctx)
+    assert out["started"] is True
+    deadline = time.time() + 5
+    while ctx.owned.status().loading and time.time() < deadline:
+        await anyio.sleep(0.02)
+    texts.append(json.dumps(out))
+    texts.append(json.dumps(status(ctx)))
+    for name in ("status", "refresh_owned"):
+        texts.append((await call(server, name)).content[0].text)
+    texts.append(
+        (await call(server, "deal_verdict", game="not a game ???")).content[0].text
+    )
+    for text in texts:
+        assert TOKEN not in text
+    assert json.loads(texts[2])["playnite"]["configured"] is True
+
+
+async def test_refresh_owned_unconfigured_says_how(tmp_path):
+    ctx = make_ctx(tmp_path, world())
+    out = refresh_owned(ctx)
+    assert out["started"] is False
+    assert out["playnite"]["configured"] is False
+    assert "PLAYNITE_BRIDGE_URL" in out["note"]
+    assert "meta" in out
+
+
+async def test_missing_key_tool_returns_structured_error(tmp_path):
+    ctx = make_ctx(tmp_path, world())
+    ctx._gg = None
+    ctx.key = KeyLookup(None, None, tmp_path / "cfg" / ".env")
+    result = await call(create_server(ctx), "deal_verdict", game="620")
+    assert result.is_error is True
+    err = body(result)
+    assert err["code"] == "MISSING_API_KEY"
+    assert "keyring set" in err["message"]
+
+
+async def test_tool_error_is_error_result_with_json_body(tmp_path):
+    result = await call(
+        create_server(make_ctx(tmp_path, world())), "deal_verdict", game="999"
+    )
+    assert result.is_error is True
+    assert body(result)["code"] == "NOT_FOUND"
+
+
+async def test_unexpected_exception_is_redacted(tmp_path, monkeypatch):
+    ctx = playnite_ctx(tmp_path, world())
+
+    def boom(*a, **k):
+        raise RuntimeError(
+            f"x https://api.gg.deals/v1/prices?key=FAKEKEY y FAKEKEY {TOKEN}"
+        )
+
+    monkeypatch.setattr(ctx.steam, "search", boom)
+    result = await call(create_server(ctx), "find_game", title="portal")
+    assert result.is_error is True
+    err = body(result)
+    assert err["code"] == "UPSTREAM_ERROR"
+    assert "FAKEKEY" not in result.content[0].text
+    assert TOKEN not in result.content[0].text
+    assert "***" in err["message"]
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("is_good_price", {"game": "620", "price": "abc", "channel": "retail"}),
+        ("is_good_price", {"game": "620", "price": "-1", "channel": "retail"}),
+        ("is_good_price", {"game": "620", "price": "NaN", "channel": "retail"}),
+        ("is_good_price", {"game": "620", "price": "Infinity", "channel": "retail"}),
+        ("deal_verdict", {"game": "620", "near_pct": 1.5}),
+        ("deal_verdict", {"game": "620", "near_pct": -0.1}),
+        ("deal_verdict", {"game": "620", "near_pct": "nan"}),
+        ("price_check_list", {"games": ["620"], "near_pct": "2"}),
+        ("evaluate_bundle", {"title": "   "}),
+        ("find_game", {"title": "x", "limit": -1}),
+        ("edition_value", {"game": "620", "max_records": -1}),
+        ("similar_deals", {"game": "620", "limit": -1}),
+        ("similar_deals", {"game": "620", "max_records": -5}),
+        ("evaluate_bundle", {"max_records": -1}),
+        ("bundles_ending_soon", {"days": -1}),
+        ("bundles_ending_soon", {"max_tier_price": "-3"}),
+        ("similar_deals", {"game": "620", "max_price": "x"}),
+    ],
+)
+async def test_bad_input_is_a_structured_error_with_no_requests(tmp_path, tool, args):
+    w = world()
+    result = await call(create_server(make_ctx(tmp_path, w)), tool, **args)
+    assert result.is_error is True
+    assert body(result)["code"] == "INVALID_INPUT"
+    assert w.gg_requests == [] and w.steam_requests == []
+
+
+async def test_valid_boundary_values_pass(tmp_path):
+    w = world()
+    server = create_server(make_ctx(tmp_path, w))
+    async with Client(server) as client:
+        zero = {"game": "620", "price": 0, "channel": "retail"}
+        r = await client.call_tool("is_good_price", zero)
+        assert not r.is_error
+        r = await client.call_tool("deal_verdict", {"game": "620", "near_pct": 1})
+        assert not r.is_error
+
+
+async def test_run_stdio_wires_redaction_background_load_and_run(tmp_path, monkeypatch):
+    ctx = playnite_ctx(tmp_path, world())
+    ctx.key = KeyLookup("FAKEKEY", "env", tmp_path / ".env")
+    calls = []
+    monkeypatch.setattr(server_mod, "build_context", lambda: ctx)
+    monkeypatch.setattr(
+        server_mod, "install_log_redaction", lambda secrets: calls.append(list(secrets))
+    )
+    monkeypatch.setattr(
+        ctx.owned, "start_background_load", lambda force=False: calls.append("load")
+    )
+    monkeypatch.setattr(
+        server_mod.MCPServer,
+        "run",
+        lambda self, transport="stdio": calls.append(transport),
+    )
+    server_mod.run_stdio()
+    assert calls == [["FAKEKEY", TOKEN], "load", "stdio"]
+
+
+async def test_close_clients_closes_http_clients(tmp_path):
+    ctx = make_ctx(tmp_path, world())
+    _ = ctx.gg
+    server_mod.close_clients(ctx)
+    assert ctx._gg._http.is_closed
+    assert ctx.steam._http.is_closed
+
+
+def test_main_module_exposes_main():
+    assert callable(entry.main)

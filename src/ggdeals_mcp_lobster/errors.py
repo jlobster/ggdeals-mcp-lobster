@@ -8,6 +8,7 @@ ErrorCode = Literal[
     "NOT_FOUND",
     "UPSTREAM_ERROR",
     "STEAM_UNAVAILABLE",
+    "INVALID_INPUT",
 ]
 
 SteamService = Literal["storesearch", "getitems", "query", "appdetails"]
