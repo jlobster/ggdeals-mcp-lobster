@@ -121,3 +121,108 @@ def test_falls_back_to_memory_when_db_unusable(tmp_path: Path) -> None:
     assert snap.minute_remaining == 100
     assert snap.hour_remaining == 970
     assert snap.available == 100
+
+
+def _break(ledger: QuotaLedger, monkeypatch, *, times: int | None = None) -> None:
+    """Make _connect raise; once-only when times=1, forever when None."""
+    import sqlite3
+
+    real = ledger._connect
+    state = {"left": times}
+
+    def broken():
+        if state["left"] is None:
+            raise sqlite3.OperationalError("database is locked")
+        if state["left"] > 0:
+            state["left"] -= 1
+            raise sqlite3.OperationalError("database is locked")
+        return real()
+
+    monkeypatch.setattr(ledger, "_connect", broken)
+
+
+def test_failed_write_still_counts(tmp_path: Path, monkeypatch) -> None:
+    clock = FakeClock()
+    path = tmp_path / "q.sqlite3"
+    ledger = QuotaLedger(path, clock=clock)
+    other = QuotaLedger(path, clock=clock)
+    _break(ledger, monkeypatch, times=1)
+    ledger.record(40)  # write fails once
+    assert ledger.available() == 60  # reads succeed; unpersisted row still counts
+    assert other.available() == 100  # not persisted yet
+    ledger.record(10)  # next good write flushes the pending row
+    assert other.available() == 50
+    assert ledger.available() == 50  # no double count after the flush
+
+
+def test_failed_header_write_still_applies(tmp_path: Path, monkeypatch) -> None:
+    clock = FakeClock()
+    ledger = QuotaLedger(tmp_path / "q.sqlite3", clock=clock)
+    _break(ledger, monkeypatch, times=1)
+    ledger.observe(100, 7, "55")
+    assert ledger.available() == 7
+    assert ledger.snapshot().header_reset_raw == "55"
+
+
+def test_db_down_uses_last_good_totals_plus_local_spend(
+    tmp_path: Path, monkeypatch
+) -> None:
+    clock = FakeClock()
+    path = tmp_path / "q.sqlite3"
+    a = QuotaLedger(path, clock=clock)
+    b = QuotaLedger(path, clock=clock)
+    b.record(30)
+    a.record(60)
+    assert a.available() == 10  # good read: includes B's 30
+    _break(a, monkeypatch)
+    a.record(5)
+    assert a.available() == 5  # 100 - 30 (B) - 60 - 5
+    assert a.reserve(50) == 5
+    assert a.available() == 0
+    clock.advance(61)
+    assert a.available() == 100
+
+
+def test_reserve_grants_at_most_available(tmp_path: Path) -> None:
+    clock = FakeClock()
+    ledger = QuotaLedger(tmp_path / "q.sqlite3", clock=clock)
+    ledger.record(95)
+    assert ledger.reserve(10) == 5
+    assert ledger.reserve(1) == 0
+    assert ledger.available() == 0
+
+
+def test_reserve_respects_fresh_header(tmp_path: Path) -> None:
+    clock = FakeClock()
+    ledger = QuotaLedger(tmp_path / "q.sqlite3", clock=clock)
+    ledger.observe(100, 7, "1")
+    assert ledger.reserve(50) == 7
+
+
+def test_reserve_is_atomic_across_instances(tmp_path: Path) -> None:
+    clock = FakeClock()
+    path = tmp_path / "q.sqlite3"
+    a = QuotaLedger(path, clock=clock)
+    b = QuotaLedger(path, clock=clock)
+    first = a.reserve(70)
+    second = b.reserve(70)
+    assert (first, second) == (70, 30)
+    assert first + second == 100
+    assert a.available() == 0
+
+
+def test_reserve_zero_or_negative_is_noop(tmp_path: Path) -> None:
+    clock = FakeClock()
+    ledger = QuotaLedger(tmp_path / "q.sqlite3", clock=clock)
+    assert ledger.reserve(0) == 0
+    assert ledger.reserve(-5) == 0
+    assert ledger.available() == 100
+
+
+def test_reserve_db_down_grants_from_fallback(tmp_path: Path, monkeypatch) -> None:
+    clock = FakeClock()
+    ledger = QuotaLedger(tmp_path / "q.sqlite3", clock=clock)
+    _break(ledger, monkeypatch)
+    assert ledger.reserve(80) == 80
+    assert ledger.reserve(80) == 20
+    assert ledger.reserve(1) == 0
