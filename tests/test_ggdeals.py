@@ -97,8 +97,15 @@ def test_batches_over_100(tmp_path, monkeypatch):
         return null_data(request)
 
     client, _, quota = make(tmp_path, handler)
-    monkeypatch.setattr(quota, "reserve", lambda n: n)
+    calls = []
+
+    def reserve(n):
+        calls.append(n)
+        return n
+
+    monkeypatch.setattr(quota, "reserve", reserve)
     result = client.prices("app", list(range(1, 151)))
+    assert calls == [100, 50]
     assert sizes == [100, 50]
     assert result.unfetched == []
     assert not result.meta.quota_limited
@@ -172,6 +179,7 @@ def test_transport_error_message_is_redacted(tmp_path):
     assert exc.value.code == "UPSTREAM_ERROR"
     assert "FAKEKEY" not in str(exc.value.message)
     assert exc.value.__cause__ is None
+    assert exc.value.__context__ is None
 
 
 def test_null_item_cached_and_counted(tmp_path):
@@ -279,3 +287,77 @@ def test_cache_file_never_contains_key(tmp_path):
         blobs += path.read_bytes()
     assert blobs
     assert b"FAKEKEY" not in blobs
+
+
+def test_short_grant_on_second_batch(tmp_path, monkeypatch):
+    sizes = []
+
+    def handler(request):
+        sizes.append(len(request.url.params["ids"].split(",")))
+        return null_data(request)
+
+    client, _, quota = make(tmp_path, handler)
+    grants = iter([100, 20])
+    monkeypatch.setattr(quota, "reserve", lambda n: next(grants))
+    result = client.prices("app", list(range(1, 151)))
+    assert sizes == [100, 20]
+    assert result.unfetched == [str(i) for i in range(121, 151)]
+    assert result.meta.quota_limited
+    assert result.meta.records_spent == 120
+
+
+def test_cache_keyed_by_id_type(tmp_path):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        title = "App Game" if "app-id" in request.url.path else "Sub Pack"
+        game = {
+            "title": title,
+            "url": "https://gg.deals/game/x/",
+            "prices": {"currency": "USD"},
+        }
+        return ok({"success": True, "data": {"7877": game}})
+
+    client, _, _ = make(tmp_path, handler)
+    a = client.prices("app", [7877])
+    s = client.prices("sub", [7877])
+    assert len(calls) == 2
+    assert a.items["7877"].title == "App Game"
+    assert s.items["7877"].title == "Sub Pack"
+
+
+def test_absent_id_cached_as_none(tmp_path):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return ok({"success": True, "data": {}})
+
+    client, _, _ = make(tmp_path, handler)
+    first = client.prices("app", [5])
+    assert first.items == {"5": None}
+    second = client.prices("app", [5])
+    assert second.items == {"5": None}
+    assert second.meta.records_from_cache == 1
+    assert len(calls) == 1
+
+
+def test_next_url_without_cursor_gives_no_token(tmp_path):
+    body = fixture("active_page1.json")
+    body["data"]["next"] = (
+        "https://api.gg.deals/v1/bundles/active/?key=FAKEKEY&offset=2"
+    )
+    client, _, _ = make(tmp_path, lambda r: ok(body))
+    page, _ = client.active_page()
+    assert page.next_token is None
+
+
+def test_validation_error_has_no_context(tmp_path):
+    client, _, _ = make(
+        tmp_path, lambda r: ok({"success": True, "data": {"1": {"title": 5}}})
+    )
+    with pytest.raises(ToolError) as exc:
+        client.prices("app", [1])
+    assert exc.value.__context__ is None
+    assert exc.value.__cause__ is None

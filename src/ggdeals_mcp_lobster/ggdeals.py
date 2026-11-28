@@ -111,6 +111,8 @@ class GGDealsClient:
     def _get(self, path: str, params: dict[str, str]) -> tuple[Any, str | None]:
         """GET one endpoint; return (data, reset_at). Never leaks the key."""
         query = {"key": self._key, "region": _REGION, **params}
+        failure: str | None = None
+        response = None
         try:
             response = self._http.get(
                 f"{self._base_url}/{path}",
@@ -120,10 +122,12 @@ class GGDealsClient:
                 follow_redirects=False,
             )
         except httpx2.HTTPError as exc:
-            message = self._safe(
+            failure = self._safe(
                 f"GG.deals request failed: {type(exc).__name__}: {exc}"
             )
-            raise ToolError("UPSTREAM_ERROR", message) from None
+        # Raised outside the except block so no exception context keeps the URL.
+        if response is None:
+            raise ToolError("UPSTREAM_ERROR", failure or "GG.deals request failed")
 
         reset_raw = response.headers.get("x-ratelimit-reset")
         self._quota.observe(
@@ -151,9 +155,11 @@ class GGDealsClient:
         try:
             body = response.json()
         except ValueError:
+            body = None
+        if body is None:
             raise ToolError(
                 "UPSTREAM_ERROR", "GG.deals returned a response that is not JSON"
-            ) from None
+            )
         if not isinstance(body, dict) or not body.get("success", True):
             raise ToolError("UPSTREAM_ERROR", "GG.deals reported a failed request")
         return body.get("data"), reset_at
@@ -188,11 +194,12 @@ class GGDealsClient:
         ids: Sequence[str | int],
     ) -> FetchResult[T]:
         ordered = list(dict.fromkeys(str(i) for i in ids))
+        cache_endpoint = f"{endpoint}/{id_type}"
         tally = _Tally()
         items: dict[str, T | None] = {}
         missing: list[str] = []
         for item_id in ordered:
-            hit = self._cache.get(_SOURCE, endpoint, _REGION, item_id, ttl)
+            hit = self._cache.get(_SOURCE, cache_endpoint, _REGION, item_id, ttl)
             if hit is None:
                 missing.append(item_id)
                 continue
@@ -218,7 +225,7 @@ class GGDealsClient:
                 tally.spent += len(batch)
                 data, reset_at = self._get(path, {param: ",".join(batch)})
                 tally.reset_at = reset_at or tally.reset_at
-                self._store(endpoint, model, batch, data, items)
+                self._store(cache_endpoint, model, batch, data, items)
             if tally.quota_limited:
                 unfetched.extend(missing[start + _BATCH :])
                 break
@@ -237,21 +244,24 @@ class GGDealsClient:
         if not isinstance(data, dict):
             raise ToolError("UPSTREAM_ERROR", "GG.deals returned unexpected data")
         for item_id in batch:
-            raw = data.get(item_id)
+            raw = data.get(item_id)  # absent behaves exactly like an explicit null
+            parsed: T | None = None
+            invalid = False
             try:
                 parsed = None if raw is None else model.model_validate(raw)
             except ValidationError:
+                invalid = True
+            if invalid:
                 raise ToolError(
                     "UPSTREAM_ERROR", "GG.deals returned data in an unexpected shape"
-                ) from None
-            items[item_id] = parsed
-            if item_id in data:
-                value = (
-                    None
-                    if parsed is None
-                    else parsed.model_dump(mode="json", by_alias=True)
                 )
-                self._cache.put(_SOURCE, endpoint, _REGION, item_id, value)
+            items[item_id] = parsed
+            value = (
+                None
+                if parsed is None
+                else parsed.model_dump(mode="json", by_alias=True)
+            )
+            self._cache.put(_SOURCE, endpoint, _REGION, item_id, value)
 
     # -- active bundles ------------------------------------------------------
 
@@ -260,7 +270,9 @@ class GGDealsClient:
         if not url:
             return None
         query = parse_qs(urlparse(url).query)
-        cursor = (query.get("cursor") or [""])[0]
+        if not query.get("cursor"):
+            return None
+        cursor = query["cursor"][0]
         offset = (query.get("offset") or ["0"])[0]
         token = _make_token(cursor, offset)
         self._cache.put(
@@ -306,13 +318,18 @@ class GGDealsClient:
         data, tally.reset_at = self._get("bundles/active/", params)
         if not isinstance(data, dict):
             raise ToolError("UPSTREAM_ERROR", "GG.deals returned unexpected data")
+        bundles: list[Bundle] = []
+        total = 0
+        invalid = False
         try:
             bundles = [Bundle.model_validate(b) for b in data.get("bundles") or []]
             total = int(data.get("totalCount") or len(bundles))
         except (ValidationError, ValueError, TypeError):
+            invalid = True
+        if invalid:
             raise ToolError(
                 "UPSTREAM_ERROR", "GG.deals returned data in an unexpected shape"
-            ) from None
+            )
         page = ActivePage(
             bundles,
             total,
