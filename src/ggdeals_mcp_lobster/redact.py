@@ -23,15 +23,26 @@ def redact_text(text: str, secret: str | None) -> str:
     return text
 
 
+def _redact_all(text: str) -> str:
+    text = redact_text(text, None)
+    for secret in _secrets:
+        text = redact_text(text, secret)
+    return text
+
+
 def _redact_record(record: logging.LogRecord) -> None:
+    if record.exc_info and record.exc_info[0] is not None:
+        # Format now so the handler never sees the unredacted traceback.
+        formatted = logging.Formatter().formatException(record.exc_info)
+        record.exc_text = _redact_all(formatted)
+        record.exc_info = None
+    if record.stack_info:
+        record.stack_info = _redact_all(record.stack_info)
     try:
         message = record.getMessage()
     except Exception:  # noqa: BLE001 - malformed log call; leave the record alone
         return
-    message = redact_text(message, None)
-    for secret in _secrets:
-        message = redact_text(message, secret)
-    record.msg = message
+    record.msg = _redact_all(message)
     record.args = ()
 
 

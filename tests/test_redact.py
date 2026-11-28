@@ -53,3 +53,16 @@ def test_install_twice_keeps_both_secrets(caplog):
     )
     assert "first-secret" not in caplog.text
     assert "second-secret" not in caplog.text
+
+
+def test_exception_traceback_is_redacted(caplog):
+    install_log_redaction(["s3cr3t"])
+    caplog.set_level(logging.WARNING)
+    log = logging.getLogger("ggdeals_mcp_lobster.x")
+    try:
+        raise httpx2.ConnectError("failed: https://api.gg.deals/v1/x?key=s3cr3t")
+    except httpx2.ConnectError:
+        log.exception("failed")
+    formatter = logging.Formatter()
+    text = "\n".join(formatter.format(r) for r in caplog.records)
+    assert "ConnectError" in text and "s3cr3t" not in text
