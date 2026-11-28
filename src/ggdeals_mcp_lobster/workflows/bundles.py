@@ -58,6 +58,22 @@ def _discount(price: Decimal, value_sum: Decimal | None) -> str | None:
     return str(pct.quantize(_TENTH, rounding=ROUND_HALF_UP))
 
 
+def _value(prices: list[Decimal], picks: int | None) -> Decimal | None:
+    """Sum of all prices, or of the top N for a build-your-own tier."""
+    if not prices:
+        return None
+    chosen = prices if picks is None else sorted(prices, reverse=True)[:picks]
+    return sum(chosen, Decimal(0))
+
+
+def _basis(priced: int, picks: int | None) -> str:
+    if picks is None:
+        return "all games"
+    if priced >= picks:
+        return f"top {picks} picks"
+    return f"top {priced} of {picks} picks (only {priced} priced)"
+
+
 def _standalone(
     prices: GamePrices | None, channel: ChannelChoice
 ) -> tuple[str, Decimal] | None:
@@ -348,13 +364,14 @@ def evaluate_bundle(
     for i, tier in enumerate(tiers):
         members = tier_games(bundle, i)
         priced = [(g, values[slug_of[g.url]]) for g in members if reason(g) is None]
-        value_sum = sum((v for _, v in priced), Decimal(0)) if priced else None
+        value_sum = _value([v for _, v in priced], tier.games_count)
         entry: dict[str, Any] = {
             "index": i,
             "price": str(tier.price),
             "games_count": tier.games_count,
             "game_count": len(members),
             "value_sum": _s(value_sum),
+            "value_basis": _basis(len(priced), tier.games_count),
             "unpriced_games": [
                 {"title": g.title, "reason": reason(g)}
                 for g in members
@@ -366,7 +383,7 @@ def evaluate_bundle(
         if owned is not None:
             owned_set = set(owned)
             unowned = [v for g, v in priced if g.title not in owned_set]
-            unowned_sum = sum(unowned, Decimal(0)) if priced else None
+            unowned_sum = _value(unowned, tier.games_count)
             entry["unowned_value_sum"] = _s(unowned_sum)
             entry["unowned_discount_pct"] = _discount(tier.price, unowned_sum)
             entry["owned_games"] = owned
