@@ -132,3 +132,12 @@ def test_confirm_appid_requires_exact_match():
     assert confirm_appid("hades ii", steam) == 2
     assert confirm_appid("Hades", steam) is None
     assert confirm_appid("x", StubSteam(down=True)) is None
+
+
+def test_title_with_api_key_never_reaches_steam_or_echo():
+    steam = StubSteam([item(7, "Whatever")])
+    got = resolve(
+        parse_game("https://api.gg.deals/v1/prices/by-slug/?slugs=a&key=s3cr3t"), steam
+    )
+    assert all("s3cr3t" not in t for t in steam.terms)
+    assert "s3cr3t" not in got.resolved_from
