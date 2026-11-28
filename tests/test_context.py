@@ -41,6 +41,38 @@ def test_build_context_uses_injected_lookup_and_makes_no_calls(tmp_path, monkeyp
     monkeypatch.setattr(
         context, "find_api_key", lambda: KeyLookup(None, None, Path(tmp_path) / ".env")
     )
+    monkeypatch.setattr(context, "find_setting", lambda name, **kw: None)
     ctx = build_context()
     assert ctx.cache.path == tmp_path / "c.sqlite3"
     assert ctx.quota is not None and ctx.key.key is None
+
+
+def test_context_without_playnite_settings_is_unconfigured(tmp_path, monkeypatch):
+    monkeypatch.setattr(context, "Cache", lambda: Cache(tmp_path / "c.sqlite3"))
+    monkeypatch.setattr(
+        context, "find_api_key", lambda: KeyLookup(None, None, Path(tmp_path) / ".env")
+    )
+    monkeypatch.setattr(context, "find_setting", lambda name, **kw: None)
+
+    def no_keyring():
+        raise AssertionError("the token is not looked up without a URL")
+
+    monkeypatch.setattr(context, "find_playnite_token", no_keyring)
+    ctx = build_context()
+    assert ctx.owned.configured is False
+
+
+def test_context_with_playnite_settings_is_configured(tmp_path, monkeypatch):
+    monkeypatch.setattr(context, "Cache", lambda: Cache(tmp_path / "c.sqlite3"))
+    monkeypatch.setattr(
+        context, "find_api_key", lambda: KeyLookup(None, None, Path(tmp_path) / ".env")
+    )
+    monkeypatch.setattr(context, "find_setting", lambda name, **kw: "http://pn.test")
+    monkeypatch.setattr(
+        context,
+        "find_playnite_token",
+        lambda: KeyLookup("tok-123", "env", Path(tmp_path) / ".env"),
+    )
+    ctx = build_context()
+    assert ctx.owned.configured is True
+    assert "tok-123" not in repr(ctx) and "pn.test" not in repr(ctx)
