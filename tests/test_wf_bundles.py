@@ -409,3 +409,34 @@ def test_evaluate_bundle_unowned_value(tmp_path):
     assert t["unowned_value_sum"] == "20.00"
     assert t["unowned_discount_pct"] == "55.0"
     assert t["owned_games"] == ["Tiny Game"]
+
+
+def byo_world(world, prices):
+    pool = []
+    for n, price in enumerate(prices):
+        slug = f"pick-{n}"
+        pool.append(game(f"Pick {n}", slug))
+        world.prices["by-slug"][slug] = gp(f"Pick {n}", slug, price, None)
+    world.active = [
+        bundle("Pick Pack", "2026-12-05 10:00:00", [tier("9.00", pool, count=3)])
+    ]
+
+
+def test_evaluate_byo_tier_values_top_n_picks(tmp_path):
+    world = World()
+    byo_world(world, ["10.00", "8.00", "5.00", "2.00"])
+    [t] = evaluate_bundle(make_ctx(tmp_path, world), "Pick Pack", now=NOW)["tiers"]
+    assert t["value_sum"] == "23.00"
+    assert t["value_basis"] == "top 3 picks"
+    assert t["discount_pct"] == "60.9"
+    std = evaluate_bundle(make_ctx(tmp_path / "s", World()), "Active One", now=NOW)
+    assert std["tiers"][0]["value_basis"] == "all games"
+
+
+def test_evaluate_byo_tier_with_fewer_priced_than_picks(tmp_path):
+    world = World()
+    byo_world(world, ["10.00", "8.00", None])
+    [t] = evaluate_bundle(make_ctx(tmp_path, world), "Pick Pack", now=NOW)["tiers"]
+    assert t["value_sum"] == "18.00"
+    assert t["value_basis"] == "top 2 of 3 picks (only 2 priced)"
+    assert [u["title"] for u in t["unpriced_games"]] == ["Pick 2"]
