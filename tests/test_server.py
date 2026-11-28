@@ -351,3 +351,14 @@ def test_owned_source_token_value_and_close(tmp_path):
     http = own._client()
     own.close()
     assert http.is_closed
+
+
+async def test_null_price_is_invalid_input_and_sends_nothing(tmp_path):
+    w = world()
+    server = create_server(make_ctx(tmp_path, w))
+    result = await call(
+        server, "is_good_price", game="620", price=None, channel="retail"
+    )
+    assert result.is_error is True
+    assert body(result)["code"] == "INVALID_INPUT"
+    assert w.gg_requests == [] and w.steam_requests == []

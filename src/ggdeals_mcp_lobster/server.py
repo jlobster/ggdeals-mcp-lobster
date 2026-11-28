@@ -120,6 +120,14 @@ def _decimal(
     return number
 
 
+def _required_decimal(value: Number, name: str) -> Decimal:
+    """Like _decimal, but a missing (null) value is invalid."""
+    number = _decimal(value, name)
+    if number is None:
+        raise _invalid(f"{name} is required")
+    return number
+
+
 def _fraction(value: Number | None, name: str) -> Decimal:
     number = _decimal(value, name, Decimal(1))
     return DEFAULT_NEAR_PCT if number is None else number
@@ -300,8 +308,7 @@ def create_server(ctx: AppContext) -> MCPServer:
     )
     def is_good_price(game: str, price: Number, channel: Channel) -> CallToolResult:
         def work() -> dict[str, Any]:
-            amount = _decimal(price, "price")
-            assert amount is not None
+            amount = _required_decimal(price, "price")
             return verdict.is_good_price(ctx, parse_game(game), amount, channel)
 
         return _run(ctx, "is_good_price", work)
