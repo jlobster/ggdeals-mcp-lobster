@@ -1,5 +1,6 @@
 import json
 from decimal import Decimal
+from types import SimpleNamespace
 
 import httpx2
 import pytest
@@ -156,7 +157,10 @@ class World:
 class FakeOwned:
     configured = True
 
-    def __init__(self, steam=(), elsewhere=None, loading=None, error=None):
+    def __init__(
+        self, steam=(), elsewhere=None, loading=None, error=None, stale_hours=None
+    ):
+        self.stale_hours = stale_hours
         self.steam = set(steam)
         self.elsewhere = elsewhere or {}
         self.loading = loading
@@ -179,12 +183,16 @@ class FakeOwned:
             steam_count=None,
             family_count=None,
             elsewhere_count=None,
-            age_seconds=None,
+            age_seconds=None
+            if self.stale_hours is None
+            else self.stale_hours * 3600 + 5,
             error=self.error,
         )
 
     def current(self):
-        return None
+        if self.stale_hours is None:
+            return None
+        return SimpleNamespace(stale=True, incomplete=0)
 
 
 def make_ctx(tmp_path, world, owned=None, key=KEY):
@@ -386,20 +394,82 @@ def games(*raws):
     return [parse_game(r) for r in raws]
 
 
-def test_list_sorts_by_channel_choice_and_reports_unpriced(tmp_path):
+def add_order_games(world):
+    table = world.prices["by-steam-app-id"]
+    table["801"] = gp("Alpha", "alpha", "12.00", "5.00", "10.00", "5.00")
+    table["802"] = gp("Bravo", "bravo", "10.00", "8.00", "10.00", "5.00")
+    table["803"] = gp("Charlie", "charlie", "13.00", "6.50", "10.00", "5.00")
+    table["804"] = gp("Delta", "delta", "11.50", None, "10.00", None)
+
+
+def test_list_sorts_by_channel_choice(tmp_path):
+    world = World()
+    add_order_games(world)
+    ctx = make_ctx(tmp_path, world)
+    refs = games("803", "804", "802", "801")
+
+    def order(choice):
+        out = price_check_list(ctx, refs, choice)
+        return [r["game"]["title"] for r in out["results"]]
+
+    # qualifiers first, then everyone else by % above low in the chosen channel(s)
+    assert order("retail") == ["Bravo", "Delta", "Alpha", "Charlie"]
+    assert order("keyshop") == ["Alpha", "Charlie", "Bravo", "Delta"]
+    assert order("either") == ["Alpha", "Bravo", "Delta", "Charlie"]
+
+
+def test_list_reports_unpriced_total_and_qualifiers(tmp_path):
     world = World()
     ctx = make_ctx(tmp_path, world)
     out = price_check_list(ctx, games("1001", "730", "620", "1"), "either")
     titles = [r["game"]["title"] for r in out["results"]]
-    assert titles[0] == "Near Low"  # qualifies; the others are above their lows
-    assert set(titles[1:]) == {"Example Quest", "Portal 2"}
+    assert titles[0] == "Near Low"
     assert out["results"][0]["qualifying_channels"] == ["retail", "keyshop"]
     assert out["results"][0]["matched_by"] == "id"
     assert [u["input"] for u in out["unpriced"]] == ["app → app 1"]
     assert "not found" in out["unpriced"][0]["reason"]
     assert out["total_best"] == "25.60"  # 10.40 + 11.20 + 4.00
-    keyshop_only = price_check_list(ctx, games("730", "1002"), "keyshop")
-    assert keyshop_only["results"][0]["game"]["title"] == "Near Low"
+    assert out["total_best_note"] == (
+        "sum of each priced game's lowest price across retail and keyshop; "
+        "games without a price are not counted (3 of 4 priced)"
+    )
+
+
+def test_list_results_carry_ratings_from_one_batched_call(tmp_path):
+    world = World()
+    with_steam_item(world, 1001)
+    with_steam_item(world, 620, "Portal 2")
+    out = price_check_list(
+        make_ctx(tmp_path, world), games("1001", "620", "sub:7877", "slug:mystery-game")
+    )
+    calls = [r for r in world.steam_requests if "GetItems" in str(r.url)]
+    assert len(calls) == 1
+    by_title = {r["game"]["title"]: r["ratings"] for r in out["results"]}
+    assert by_title["Example Quest"]["review_pct"] == 91
+    assert "single Steam app" in by_title["Sub Pack"]["rating_unavailable"]
+    assert "no confirmed Steam match" in by_title["Mystery Game"]["rating_unavailable"]
+    assert not any("appdetails" in str(r.url) for r in world.steam_requests)
+
+
+def test_list_ratings_degrade_when_steam_is_down(tmp_path):
+    world = World()
+    world.getitems_html = True
+    out = price_check_list(make_ctx(tmp_path, world), games("1001", "620"))
+    assert len(out["results"]) == 2
+    for r in out["results"]:
+        assert "review data" in r["ratings"]["rating_unavailable"]
+        assert r["channels"]["retail"]["current"] is not None
+
+
+def test_verdict_fetches_getitems_once_even_without_a_steam_row(tmp_path):
+    world = World()  # Steam knows no row for 1001
+    out = deal_verdict(make_ctx(tmp_path, world), parse_game("1001"))
+    calls = [r for r in world.steam_requests if "GetItems" in str(r.url)]
+    assert len(calls) == 1
+    assert out["ratings"]["rating_unavailable"] == (
+        "Steam has no store data for this app"
+    )
+    assert "steam_price" not in out
 
 
 def test_list_dedupes_and_failed_title_goes_to_unpriced(tmp_path):
@@ -440,7 +510,7 @@ def test_list_quota_short_marks_unpriced_and_limited(tmp_path):
 def test_list_ids_match_exactly_without_steam_search(tmp_path):
     world = World()
     out = price_check_list(make_ctx(tmp_path, world), games("1001", "620"))
-    assert world.steam_requests == []
+    assert not any("storesearch" in str(r.url) for r in world.steam_requests)
     assert all(r["matched_by"] == "id" for r in out["results"])
 
 
@@ -575,3 +645,10 @@ def test_owned_for_states(tmp_path):
     assert got["owned_on_steam"] is True
     assert got["owned_elsewhere"] == ["Epic"]
     assert got["source"] == "per Playnite"
+
+
+def test_owned_for_reports_age_of_a_stale_list(tmp_path):
+    ctx = make_ctx(tmp_path, World(), FakeOwned(steam=[1], stale_hours=30))
+    got = owned_for(ctx, 1, "x")
+    assert got["stale"] is True
+    assert got["owned_list_age_hours"] == 30
