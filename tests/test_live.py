@@ -7,6 +7,7 @@ never in CI). `steam_live` needs no key and runs weekly in CI. Run them with
 
 import itertools
 import os
+import time
 
 import pytest
 
@@ -45,8 +46,11 @@ def test_live_prices_us(gg):
     prices = result.items["1145350"]
     assert prices is not None
     assert prices.currency == "USD"
-    # Records the unit of x-ratelimit-reset (epoch seconds or seconds-to-reset).
-    print("x-ratelimit-reset (raw):", quota.snapshot().header_reset_raw)
+    # x-ratelimit-reset is Unix seconds at the next minute (spec, 2026-11-28).
+    raw = quota.snapshot().header_reset_raw
+    print("x-ratelimit-reset (raw):", raw)
+    assert raw is not None
+    assert 0 <= int(raw) - time.time() <= 120
 
 
 @pytest.mark.live

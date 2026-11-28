@@ -90,6 +90,8 @@ The server then starts with `ggdeals-mcp-lobster` or `python -m ggdeals_mcp_lobs
 claude mcp add ggdeals -- python -m ggdeals_mcp_lobster
 ```
 
+That works only if the `python` your client finds on PATH has the package installed. With a virtual environment, give the full path to the venv's Python instead, for example `claude mcp add ggdeals -- /path/to/.venv/bin/python -m ggdeals_mcp_lobster` (on Windows, `C:\path	o\.venv\Scripts\python.exe`).
+
 Claude Desktop:
 
 ```json
@@ -142,7 +144,7 @@ Windows PowerShell:
 $env:GGDEALS_API_KEY = "your-key"
 ```
 
-Those set the variable for one shell only. To make it reach the server, set it in your system environment, or pass it in the client config (for Claude Code, add `-e GGDEALS_API_KEY=your-key` before the `--`).
+Those set the variable for one shell only. To make it reach the server, set it in your system environment, or pass it in the client config (for Claude Code, add `-e GGDEALS_API_KEY=your-key` before the `--`). Caution: `-e` and a client config file store the key in plain text in the client's own config file. The keyring is preferred.
 
 ### `.env` file
 
@@ -198,7 +200,9 @@ Tools that take a game accept one string in any of these forms:
 | A GG.deals slug or game URL | `slug:hades-ii`, or `https://gg.deals/game/hades-ii/` |
 | A title | `Hades II` (looked up with Steam search) |
 
-Every result says how your input was read: `resolved_from` echoes what you gave, and `matched_by` says whether it was taken as an ID, a URL, a slug or a title. Check these before acting on a title match. An app ID or slug is exact and always preferable when you have one. Titles need Steam to be reachable.
+Every result says how your input was read: `resolved_from` echoes what you gave, and `matched_by` says whether it was taken as an ID, a URL, a slug or a title. Check these before acting on a title match. An app ID or slug is exact and always preferable when you have one. Titles need Steam to be reachable. A title is read as a Steam app: an exact name match if there is one, otherwise the first app in the search results. For `bundle_check` that is all there is to it, and a title, slug, `sub:` or `bundle:` input all work.
+
+`edition_value` and `similar_deals` work from one Steam app, so they are stricter. They accept an app ID or Steam store URL, or a title that resolves to a Steam app. A slug works only if its GG.deals title exactly matches a Steam app's name (it costs one quota record to look that up); otherwise the tool says it needs a Steam app ID. `sub:` and `bundle:` inputs are rejected.
 
 ## Limitations
 
