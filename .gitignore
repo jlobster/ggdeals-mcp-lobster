@@ -1,0 +1,7 @@
+# Official gg.deals docs pages saved from a logged-in browser (contain a session CSRF token)
+docs-src/
+
+# Local secrets: never commit. Copy .env.example to .env instead.
+.env
+.env.*
+!.env.example
