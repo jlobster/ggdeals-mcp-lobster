@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "data": {
+    "previous": null,
+    "next": "https://api.gg.deals/v1/bundles/active/?key=FAKEKEY&region=us&cursor=abc123&offset=2",
+    "totalCount": 3,
+    "bundles": [
+      {"title": "Active One", "url": null, "dateFrom": "2026-11-25 10:00:00", "dateTo": "2026-12-02 10:00:00",
+       "tiers": [{"price": "3.00", "currency": "USD", "gamesCount": null,
+                  "games": [{"title": "Tiny Game", "url": "https://gg.deals/game/tiny-game/"}]}]},
+      {"title": "Active Two", "url": null, "dateFrom": "2026-11-26 10:00:00", "dateTo": null, "tiers": []}
+    ]
+  }
+}

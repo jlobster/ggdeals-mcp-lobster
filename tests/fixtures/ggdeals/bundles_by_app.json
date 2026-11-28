@@ -1,0 +1,42 @@
+{
+  "success": true,
+  "data": {
+    "1": null,
+    "1001": {
+      "title": "Example Quest",
+      "url": "https://gg.deals/game/example-quest/",
+      "bundles": [
+        {
+          "title": "Example Tiered Bundle",
+          "url": "https://gg.deals/news/example-tiered-bundle/",
+          "dateFrom": "2026-11-20 17:00:00",
+          "dateTo": "2026-12-04 17:00:00",
+          "tiers": [
+            {"price": "1.00", "currency": "USD", "gamesCount": null,
+             "games": [{"title": "Tiny Game", "url": "https://gg.deals/game/tiny-game/"}]},
+            {"price": "5.00", "currency": "USD", "gamesCount": null,
+             "games": [
+               {"title": "Tiny Game", "url": "https://gg.deals/game/tiny-game/"},
+               {"title": "Example Quest", "url": "https://gg.deals/game/example-quest/"}
+             ]}
+          ]
+        },
+        {
+          "title": "Example Build Your Own Bundle",
+          "url": null,
+          "dateFrom": "2026-11-01 08:00:00",
+          "dateTo": null,
+          "tiers": [
+            {"price": "9.99", "currency": "USD", "gamesCount": 3,
+             "games": [
+               {"title": "Example Quest", "url": "https://gg.deals/game/example-quest/"},
+               {"title": "Sample Racer", "url": "https://gg.deals/game/sample-racer/"},
+               {"title": "Tiny Game", "url": "https://gg.deals/game/tiny-game/"},
+               {"title": "Other Game", "url": "https://gg.deals/game/other-game/"}
+             ]}
+          ]
+        }
+      ]
+    }
+  }
+}
