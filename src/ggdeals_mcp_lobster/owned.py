@@ -188,6 +188,7 @@ class OwnedSource:
         self._token = token
         self._cache = cache
         self._http = http
+        self._owns_http = False  # True once we create the client ourselves
         self._clock = clock
         self._load_lock = threading.Lock()  # serializes whole loads
         self._state = threading.Lock()  # guards the fields below
@@ -203,6 +204,17 @@ class OwnedSource:
     def __repr__(self) -> str:
         return f"OwnedSource(configured={self.configured})"
 
+    def token_value(self) -> str | None:
+        """The Playnite token, for log and error redaction only."""
+        return self._token.key
+
+    def close(self) -> None:
+        """Close the HTTP client, but only if this object created it."""
+        with self._state:
+            http, owns = self._http, self._owns_http
+        if http is not None and owns:
+            http.close()
+
     @property
     def configured(self) -> bool:
         return bool(self._url and self._token.key)
@@ -213,6 +225,7 @@ class OwnedSource:
         with self._state:
             if self._http is None:
                 self._http = httpx2.Client(timeout=HTTP_TIMEOUT, follow_redirects=False)
+                self._owns_http = True
             return self._http
 
     def _redact(self, text: str) -> str:

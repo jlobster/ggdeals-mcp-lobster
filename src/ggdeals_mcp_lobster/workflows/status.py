@@ -4,7 +4,7 @@ from dataclasses import asdict
 from typing import Any
 
 from ..context import AppContext
-from ..ggdeals import _reset_iso
+from ..ggdeals import reset_iso
 from ..models import ResultMeta
 from .verdict import meta_dict
 
@@ -24,7 +24,7 @@ def _meta(ctx: AppContext) -> dict[str, Any]:
     return meta_dict(
         ResultMeta(
             quota_remaining=snap.available,
-            reset_at=_reset_iso(snap.header_reset_raw),
+            reset_at=reset_iso(snap.header_reset_raw),
         )
     )
 
@@ -35,7 +35,7 @@ def status(ctx: AppContext) -> dict[str, Any]:
         "key_configured": bool(ctx.key.key),
         "key_source": ctx.key.source if ctx.key.key else None,
         "user_env_path": str(ctx.key.user_env_path),
-        "quota": {**asdict(snap), "reset_at": _reset_iso(snap.header_reset_raw)},
+        "quota": {**asdict(snap), "reset_at": reset_iso(snap.header_reset_raw)},
         "cache_path": str(ctx.cache.path),
         "cache_size_bytes": ctx.cache.size_bytes(),
         "region": "us",

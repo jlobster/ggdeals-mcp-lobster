@@ -7,13 +7,13 @@ MCPError would become a JSON-RPC error that the model never sees.
 import json
 import logging
 import sys
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
+from pydantic import WithJsonSchema
 
 from .context import AppContext, build_context
 from .errors import ToolError
@@ -46,7 +46,10 @@ GAME_FORMS = (
 READ_ONLINE = ToolAnnotations(read_only_hint=True, open_world_hint=True)
 READ_LOCAL = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
-Number = float | str  # prices and fractions cross as numbers or strings
+# Prices and fractions cross as numbers or strings. Typed Any (schema still says
+# number or string) so pydantic cannot turn a JSON boolean into 1.0 before
+# _decimal rejects it with a structured INVALID_INPUT.
+Number = Annotated[Any, WithJsonSchema({"type": ["number", "string"]})]
 
 
 # -- results ----------------------------------------------------------------
@@ -68,7 +71,7 @@ def _ok_result(data: dict[str, Any]) -> CallToolResult:
 
 def secrets_of(ctx: AppContext) -> list[str]:
     """The API key and Playnite token, whichever exist."""
-    found = [ctx.key.key, getattr(getattr(ctx.owned, "_token", None), "key", None)]
+    found = [ctx.key.key, ctx.owned.token_value()]
     return [s for s in found if s]
 
 
@@ -103,7 +106,7 @@ def _decimal(
     """A finite Decimal in [0, high]; None passes through."""
     if value is None:
         return None
-    if isinstance(value, bool):
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
         raise _invalid(f"{name} must be a number")
     try:
         number = Decimal(str(value).strip())
@@ -128,36 +131,11 @@ def _count(value: int | None, name: str) -> int | None:
     return value
 
 
-# -- cleanup ----------------------------------------------------------------
-
-
-def close_clients(ctx: AppContext) -> None:
-    """Close every httpx2 client the context created."""
-    owned = ctx.owned
-    for client in (
-        getattr(ctx._gg, "_http", None),
-        getattr(ctx.steam, "_http", None),
-        getattr(owned, "_http", None),
-    ):
-        try:
-            if client is not None:
-                client.close()
-        except Exception as exc:  # noqa: BLE001 - shutdown must not raise
-            logger.warning("closing a client failed (%s)", type(exc).__name__)
-
-
 # -- the server -------------------------------------------------------------
 
 
 def create_server(ctx: AppContext) -> MCPServer:
-    @asynccontextmanager
-    async def lifespan(_: MCPServer) -> AsyncIterator[None]:
-        try:
-            yield
-        finally:
-            close_clients(ctx)
-
-    server = MCPServer(SERVER_NAME, instructions=INSTRUCTIONS, lifespan=lifespan)
+    server = MCPServer(SERVER_NAME, instructions=INSTRUCTIONS)
 
     @server.tool(
         description=(
@@ -384,4 +362,7 @@ def run_stdio() -> None:
     install_log_redaction(secrets_of(ctx))
     if ctx.owned.configured:
         ctx.owned.start_background_load()
-    create_server(ctx).run("stdio")
+    try:
+        create_server(ctx).run("stdio")
+    finally:
+        ctx.close()

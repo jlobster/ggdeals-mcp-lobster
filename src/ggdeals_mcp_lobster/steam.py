@@ -232,9 +232,15 @@ class SteamClient:
         breaker: CircuitBreaker | None = None,
     ) -> None:
         self._cache = cache
+        self._owns_http = http is None
         self._http = http or httpx2.Client(timeout=_TIMEOUT, follow_redirects=False)
         self._breaker = breaker or CircuitBreaker()
         self._headers = {"User-Agent": f"ggdeals-mcp-lobster/{__version__}"}
+
+    def close(self) -> None:
+        """Close the HTTP client, but only if this object created it."""
+        if self._owns_http:
+            self._http.close()
 
     # -- transport --
 
