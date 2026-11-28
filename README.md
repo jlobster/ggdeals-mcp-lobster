@@ -90,7 +90,7 @@ The server then starts with `ggdeals-mcp-lobster` or `python -m ggdeals_mcp_lobs
 claude mcp add ggdeals -- python -m ggdeals_mcp_lobster
 ```
 
-That works only if the `python` your client finds on PATH has the package installed. With a virtual environment, give the full path to the venv's Python instead, for example `claude mcp add ggdeals -- /path/to/.venv/bin/python -m ggdeals_mcp_lobster` (on Windows, `C:\path	o\.venv\Scripts\python.exe`).
+That works only if the `python` your client finds on PATH has the package installed. With a virtual environment, give the full path to the venv's Python instead, for example `claude mcp add ggdeals -- /path/to/.venv/bin/python -m ggdeals_mcp_lobster` (on Windows, `C:\path\to\.venv\Scripts\python.exe`).
 
 Claude Desktop:
 
