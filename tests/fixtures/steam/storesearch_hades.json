@@ -1,0 +1,153 @@
+{
+  "total": 10,
+  "items": [
+    {
+      "type": "app",
+      "name": "Hades II",
+      "id": 1145350,
+      "price": {
+        "currency": "USD",
+        "initial": 2999,
+        "final": 2099
+      },
+      "metascore": "94",
+      "platforms": {
+        "windows": true,
+        "mac": true,
+        "linux": false
+      }
+    },
+    {
+      "type": "app",
+      "name": "Hades",
+      "id": 1145360,
+      "price": {
+        "currency": "USD",
+        "initial": 2499,
+        "final": 624
+      },
+      "metascore": "93",
+      "platforms": {
+        "windows": true,
+        "mac": true,
+        "linux": false
+      }
+    },
+    {
+      "type": "app",
+      "name": "Hades II Original Soundtrack",
+      "id": 2950840,
+      "price": {
+        "currency": "USD",
+        "initial": 999,
+        "final": 699
+      },
+      "metascore": "",
+      "platforms": {
+        "windows": true,
+        "mac": true,
+        "linux": true
+      }
+    },
+    {
+      "type": "app",
+      "name": "Hades Original Soundtrack",
+      "id": 1206340,
+      "price": {
+        "currency": "USD",
+        "initial": 999,
+        "final": 249
+      },
+      "metascore": "",
+      "platforms": {
+        "windows": true,
+        "mac": false,
+        "linux": false
+      }
+    },
+    {
+      "type": "app",
+      "name": "Hades' Star",
+      "id": 755800,
+      "price": null,
+      "metascore": "",
+      "platforms": {
+        "windows": true,
+        "mac": true,
+        "linux": false
+      }
+    },
+    {
+      "type": "app",
+      "name": "Hades Harem",
+      "id": 3653720,
+      "price": null,
+      "metascore": "",
+      "platforms": {
+        "windows": true,
+        "mac": false,
+        "linux": false
+      }
+    },
+    {
+      "type": "app",
+      "name": "The Road to Hades",
+      "id": 826460,
+      "price": {
+        "currency": "USD",
+        "initial": 99,
+        "final": 99
+      },
+      "metascore": "",
+      "platforms": {
+        "windows": true,
+        "mac": false,
+        "linux": false
+      }
+    },
+    {
+      "type": "app",
+      "name": "Hearts in Hades: Divine Passion",
+      "id": 3992460,
+      "price": {
+        "currency": "USD",
+        "initial": 499,
+        "final": 499
+      },
+      "metascore": "",
+      "platforms": {
+        "windows": true,
+        "mac": true,
+        "linux": true
+      }
+    },
+    {
+      "type": "app",
+      "name": "Cyborg-Hades",
+      "id": 3135730,
+      "price": null,
+      "metascore": "",
+      "platforms": {
+        "windows": true,
+        "mac": false,
+        "linux": false
+      }
+    },
+    {
+      "type": "app",
+      "name": "Hades Hinderance",
+      "id": 4516620,
+      "price": {
+        "currency": "USD",
+        "initial": 1050,
+        "final": 1050
+      },
+      "metascore": "",
+      "platforms": {
+        "windows": true,
+        "mac": false,
+        "linux": false
+      }
+    }
+  ]
+}
