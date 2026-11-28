@@ -1,6 +1,7 @@
 import json
 from datetime import UTC, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 import httpx2
 import pytest
@@ -227,7 +228,12 @@ def test_bundle_check_null_end_crosscheck(tmp_path):
     world = World()
     world.game_bundles["1001"]["bundles"] = [undated("Still Here"), undated("Gone")]
     world.active = [undated("still here")]
-    out = bundle_check(make_ctx(tmp_path, world), parse_game("1001"), now=NOW)
+    ctx = make_ctx(tmp_path, world)
+    calls = []
+    real = ctx.gg.all_active
+    ctx.gg.all_active = lambda: calls.append(1) or real()
+    out = bundle_check(ctx, parse_game("1001"), now=NOW)
+    assert len(calls) == 1
     statuses = {a["bundle"]["title"]: a["end_status"] for a in out["active"]}
     assert statuses == {"Still Here": "active", "Gone": "possibly_ended"}
     assert len(world.paths("bundles/active")) == 1
@@ -250,6 +256,7 @@ def test_bundle_check_crosscheck_quota_short_is_end_unknown(tmp_path, mode):
         ctx.quota.reserve(ctx.quota.available() - 2)  # bundles + prices only
     out = bundle_check(ctx, parse_game("1001"), now=NOW)
     assert out["active"][0]["end_status"] == "end_unknown"
+    assert out["meta"]["quota_limited"] is True
     assert out["active"][0]["cheapest_tier_price"] == "2.00"
 
 
@@ -363,13 +370,13 @@ def test_evaluate_bundle_respects_max_records(tmp_path):
 def test_evaluate_bundle_ambiguous_title_lists_candidates(tmp_path):
     world = World()
     world.active = [
-        bundle("Twin", "2026-12-05 10:00:00", [tier("5.00", [TINY])]),
-        bundle("TWIN", "2026-12-06 10:00:00", [tier("6.00", [TINY])]),
+        bundle("Twin Pack", "2026-12-05 10:00:00", [tier("5.00", [TINY])]),
+        bundle("Twin Plus", "2026-12-06 10:00:00", [tier("6.00", [TINY])]),
     ]
     with pytest.raises(ToolError) as exc:
         evaluate_bundle(make_ctx(tmp_path, world), "twin", now=NOW)
     assert exc.value.code == "NOT_FOUND"
-    assert "Twin" in exc.value.message and "TWIN" in exc.value.message
+    assert "Twin Pack" in exc.value.message and "Twin Plus" in exc.value.message
 
 
 def test_evaluate_bundle_no_match_is_not_found(tmp_path):
@@ -440,3 +447,80 @@ def test_evaluate_byo_tier_with_fewer_priced_than_picks(tmp_path):
     assert t["value_sum"] == "18.00"
     assert t["value_basis"] == "top 2 of 3 picks (only 2 priced)"
     assert [u["title"] for u in t["unpriced_games"]] == ["Pick 2"]
+
+
+def test_evaluate_bundle_title_contains_match_when_unique(tmp_path):
+    world = World()
+    world.active = [
+        bundle(
+            "Humble Choice November 2026",
+            "2026-12-05 10:00:00",
+            [tier("12.00", [TINY])],
+        ),
+        bundle("Other Pack", "2026-12-06 10:00:00", [tier("6.00", [TINY])]),
+    ]
+    out = evaluate_bundle(make_ctx(tmp_path, world), "humble choice", now=NOW)
+    assert out["bundle"]["title"] == "Humble Choice November 2026"
+
+
+def test_evaluate_bundle_two_contains_matches_list_both(tmp_path):
+    world = World()
+    world.active = [
+        bundle(
+            "Humble Choice November", "2026-12-05 10:00:00", [tier("12.00", [TINY])]
+        ),
+        bundle("Humble Choice December", "2026-12-06 10:00:00", [tier("6.00", [TINY])]),
+    ]
+    with pytest.raises(ToolError) as exc:
+        evaluate_bundle(make_ctx(tmp_path, world), "humble choice", now=NOW)
+    assert "Humble Choice November" in exc.value.message
+    assert "Humble Choice December" in exc.value.message
+
+
+def test_evaluate_bundle_zero_matches_suggests_next_step(tmp_path):
+    world = World()
+    with pytest.raises(ToolError) as exc:
+        evaluate_bundle(make_ctx(tmp_path, world), "zzz", now=NOW)
+    assert exc.value.code == "NOT_FOUND"
+    assert "bundles_ending_soon" in exc.value.message
+
+
+def test_evaluate_bundle_exact_title_beats_longer_matches(tmp_path):
+    world = World()
+    world.active = [
+        bundle("Pack", "2026-12-05 10:00:00", [tier("12.00", [TINY])]),
+        bundle("Pack Deluxe", "2026-12-06 10:00:00", [tier("6.00", [TINY])]),
+    ]
+    out = evaluate_bundle(make_ctx(tmp_path, world), "pack", now=NOW)
+    assert out["bundle"]["title"] == "Pack"
+
+
+def test_evaluate_bundle_partial_list_is_quota_error_not_not_found(tmp_path):
+    world = World()
+    two_pages(world)
+    ctx = make_ctx(tmp_path, world)
+    ctx.quota.reserve(ctx.quota.available() - 1)  # one page only
+    with pytest.raises(ToolError) as exc:
+        evaluate_bundle(ctx, "Active Three", now=NOW)
+    assert exc.value.code == "QUOTA_INSUFFICIENT"
+
+
+class LoadingOwned(FakeOwned):
+    def flags(self, appid, title):
+        return None
+
+    def status(self):
+        return SimpleNamespace(loading=True, progress=(3, 10), error=None)
+
+
+def test_owned_unavailable_is_reported_not_dropped(tmp_path):
+    world = World()
+    ctx = make_ctx(tmp_path, world, LoadingOwned())
+    out = bundle_check(ctx, parse_game("1001"), now=NOW)
+    row = out["active"][0]
+    assert row["owned_unavailable"] == "owned list still loading (3 of 10)"
+    assert "owned_in_tier" not in row
+    evaluable(world)
+    [t0, _] = evaluate_bundle(ctx, "Value Pack", now=NOW)["tiers"]
+    assert t0["owned_unavailable"] == "owned list still loading (3 of 10)"
+    assert "unowned_value_sum" not in t0
