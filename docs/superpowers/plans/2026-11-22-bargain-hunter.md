@@ -69,7 +69,7 @@
 - **Never push and never open a PR.** `origin` (`git@github.com:jlobster/ggdeals-mcp-lobster.git`) is configured, but the user said not to push yet.
 - Commit per task on the feature branch only.
 
-**Error codes:** `MISSING_API_KEY`, `AUTH_ERROR`, `RATE_LIMITED`, `QUOTA_INSUFFICIENT`, `NOT_FOUND`, `UPSTREAM_ERROR`, `STEAM_UNAVAILABLE`.
+**Error codes:** `MISSING_API_KEY`, `AUTH_ERROR`, `RATE_LIMITED`, `QUOTA_INSUFFICIENT`, `NOT_FOUND`, `UPSTREAM_ERROR`, `STEAM_UNAVAILABLE`, `INVALID_INPUT` (added in Task 14 for tool-boundary validation).
 
 **Metadata:** every tool result carries a `meta` object with `records_spent`, `records_from_cache`, `quota_remaining`, `region`, `quota_limited` and `reset_at`.
 

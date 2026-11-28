@@ -67,7 +67,7 @@ class _Tally:
     reset_at: str | None = None
 
 
-def _reset_iso(raw: str | None) -> str | None:
+def reset_iso(raw: str | None) -> str | None:
     if raw is None:
         return None
     try:
@@ -100,8 +100,14 @@ class GGDealsClient:
         self._cache = cache
         self._quota = quota
         self._base_url = base_url.rstrip("/")
+        self._owns_http = http is None
         self._http = http or httpx2.Client(timeout=_TIMEOUT, follow_redirects=False)
         self._headers = {"User-Agent": f"ggdeals-mcp-lobster/{__version__}"}
+
+    def close(self) -> None:
+        """Close the HTTP client, but only if this object created it."""
+        if self._owns_http:
+            self._http.close()
 
     # -- HTTP ---------------------------------------------------------------
 
@@ -135,7 +141,7 @@ class GGDealsClient:
             _int_or_none(response.headers.get("x-ratelimit-remaining")),
             reset_raw,
         )
-        reset_at = _reset_iso(reset_raw)
+        reset_at = reset_iso(reset_raw)
         status = response.status_code
         if status == 429:
             raise ToolError(

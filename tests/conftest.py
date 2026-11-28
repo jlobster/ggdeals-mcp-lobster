@@ -25,3 +25,12 @@ def _isolate_log_redaction():
 
 def mock_http(handler: Callable[[httpx2.Request], httpx2.Response]) -> httpx2.Client:
     return httpx2.Client(transport=httpx2.MockTransport(handler))
+
+
+@pytest.fixture
+def fake_secret_logs():
+    """Redact the fake key and token from logs, as run_stdio does for real ones.
+
+    The autouse fixture above restores the record factory and secret set.
+    """
+    redact.install_log_redaction(["FAKEKEY", "PLAYTOKEN-abc123"])

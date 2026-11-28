@@ -191,7 +191,7 @@ Ratings are not a separate tool. They appear in the verdict and discovery result
 
 ### Errors
 
-Errors are structured as `{code, message}` with these codes: `MISSING_API_KEY`, `AUTH_ERROR`, `RATE_LIMITED` (with a reset time), `QUOTA_INSUFFICIENT`, `NOT_FOUND`, `UPSTREAM_ERROR` and `STEAM_UNAVAILABLE`. When Steam fails, GG.deals-only parts still return, with the Steam fields marked unavailable.
+Errors are structured as `{code, message}` with these codes: `MISSING_API_KEY`, `AUTH_ERROR`, `RATE_LIMITED` (with a reset time), `QUOTA_INSUFFICIENT`, `NOT_FOUND`, `UPSTREAM_ERROR`, `STEAM_UNAVAILABLE` and `INVALID_INPUT` (a bad argument rejected at the tool boundary, e.g. a negative price or an empty bundle title; added 2026-11-28 during the build). When Steam fails, GG.deals-only parts still return, with the Steam fields marked unavailable.
 
 **Owned games.** Playnite is optional and never fails a tool. Not configured: owned fields are absent and `exclude_owned` is ignored with a note (`owned_unavailable: "Playnite not configured"`). Configured but unreachable, or a bad token: the last cached list is used if it is under 7 days old (results say how old); otherwise owned fields are `null` with the reason. **First read.** Because the first read takes about two minutes, it runs in a background thread started when the server starts (if Playnite is configured). Until it finishes, owned fields carry `owned_unavailable: "owned list still loading (n of m)"` and tools never wait for it; `status` shows progress, and `refresh_owned` starts a read if none is running and returns immediately. The Bridge URL is shown in messages without its token; the token never is.
 

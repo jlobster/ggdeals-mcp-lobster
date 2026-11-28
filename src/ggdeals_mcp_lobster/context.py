@@ -1,5 +1,6 @@
 """Shared application state handed to every tool."""
 
+import logging
 from dataclasses import dataclass
 
 from .cache import Cache
@@ -18,6 +19,8 @@ from .owned import OwnedSource
 from .quota import QuotaLedger
 from .steam import SteamClient
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass
 class AppContext:
@@ -33,6 +36,20 @@ class AppContext:
             self.owned = OwnedSource(
                 None, KeyLookup(None, None, self.key.user_env_path), self.cache
             )
+
+    def close(self) -> None:
+        """Close every HTTP client this context created."""
+        for closer in (
+            self._gg.close if self._gg is not None else None,
+            self.steam.close,
+            self.owned.close,
+        ):
+            if closer is None:
+                continue
+            try:
+                closer()
+            except Exception as exc:  # noqa: BLE001 - shutdown must not raise
+                logger.warning("closing a client failed (%s)", type(exc).__name__)
 
     @property
     def gg(self) -> GGDealsClient:

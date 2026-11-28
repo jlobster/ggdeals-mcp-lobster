@@ -1,5 +1,5 @@
 import json
-import time
+import logging
 
 import anyio
 import pytest
@@ -8,12 +8,16 @@ from wf_world import World, gp, make_ctx
 
 from ggdeals_mcp_lobster import __main__ as entry
 from ggdeals_mcp_lobster import server as server_mod
+from ggdeals_mcp_lobster.cache import Cache
+from ggdeals_mcp_lobster.context import AppContext
 from ggdeals_mcp_lobster.credentials import KeyLookup
 from ggdeals_mcp_lobster.owned import OwnedSource
+from ggdeals_mcp_lobster.quota import QuotaLedger
 from ggdeals_mcp_lobster.server import create_server
+from ggdeals_mcp_lobster.steam import SteamClient
 from ggdeals_mcp_lobster.workflows.status import refresh_owned, status
 
-pytestmark = pytest.mark.anyio
+pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("fake_secret_logs")]
 
 TOOLS = {
     "find_game",
@@ -125,25 +129,72 @@ async def test_status_never_contains_key(tmp_path):
 
 async def test_status_and_errors_never_contain_playnite_token(tmp_path):
     w = world()
+    w.down.add("storesearch")
     ctx = playnite_ctx(tmp_path, w)
-    server = create_server(ctx)
     texts = []
-    texts.append(json.dumps(status(ctx)))
-    out = refresh_owned(ctx)
-    assert out["started"] is True
-    deadline = time.time() + 5
-    while ctx.owned.status().loading and time.time() < deadline:
-        await anyio.sleep(0.02)
-    texts.append(json.dumps(out))
-    texts.append(json.dumps(status(ctx)))
-    for name in ("status", "refresh_owned"):
-        texts.append((await call(server, name)).content[0].text)
-    texts.append(
-        (await call(server, "deal_verdict", game="not a game ???")).content[0].text
-    )
+    async with Client(create_server(ctx)) as client:
+        started = await client.call_tool("refresh_owned", {})
+        assert body(started)["started"] is True
+        for _ in range(250):  # the load thread ends right after loading flips off
+            if not ctx.owned.status().loading:
+                break
+            await anyio.sleep(0.02)
+        assert not ctx.owned.status().loading
+        texts.append(started.content[0].text)
+        final = await client.call_tool("status", {})
+        texts.append(final.content[0].text)
+        steam = await client.call_tool("find_game", {"title": "portal"})
+        texts.append(steam.content[0].text)
+        bad = await client.call_tool("deal_verdict", {"game": "999"})
+        texts.append(bad.content[0].text)
+    playnite = body(final)["playnite"]
+    assert playnite["configured"] is True
+    assert playnite["reachable"] is False
+    assert "HTTP 500" in playnite["error"]
+    assert steam.is_error and body(steam)["code"] == "STEAM_UNAVAILABLE"
+    assert bad.is_error and body(bad)["code"] == "NOT_FOUND"
     for text in texts:
         assert TOKEN not in text
-    assert json.loads(texts[2])["playnite"]["configured"] is True
+
+
+async def test_two_sessions_both_work(tmp_path):
+    server = create_server(make_ctx(tmp_path, world()))
+    for _ in range(2):
+        result = await call(server, "deal_verdict", game="620")
+        assert not result.is_error
+        assert body(result)["game"]["title"] == "Portal 2"
+
+
+@pytest.mark.parametrize("value", [True, False])
+async def test_boolean_price_is_invalid_input(tmp_path, value):
+    w = world()
+    server = create_server(make_ctx(tmp_path, w))
+    result = await call(
+        server, "is_good_price", game="620", price=value, channel="retail"
+    )
+    assert result.is_error is True
+    assert body(result)["code"] == "INVALID_INPUT"
+    assert w.gg_requests == []
+
+
+async def test_boolean_near_pct_is_invalid_input(tmp_path):
+    result = await call(
+        create_server(make_ctx(tmp_path, world())),
+        "deal_verdict",
+        game="620",
+        near_pct=True,
+    )
+    assert body(result)["code"] == "INVALID_INPUT"
+
+
+async def test_logs_never_contain_the_key(tmp_path, caplog):
+    caplog.set_level(logging.INFO, logger="httpx2")
+    server = create_server(make_ctx(tmp_path, world()))
+    result = await call(server, "deal_verdict", game="620")
+    assert not result.is_error
+    assert "HTTP Request" in caplog.text
+    assert "key=" + "*" * 3 in caplog.text
+    assert "FAKEKEY" not in caplog.text
 
 
 async def test_refresh_owned_unconfigured_says_how(tmp_path):
@@ -253,13 +304,50 @@ async def test_run_stdio_wires_redaction_background_load_and_run(tmp_path, monke
     assert calls == [["FAKEKEY", TOKEN], "load", "stdio"]
 
 
-async def test_close_clients_closes_http_clients(tmp_path):
+def test_context_close_closes_only_clients_it_created(tmp_path):
+    cache = Cache(tmp_path / "c.sqlite3")
+    own = AppContext(
+        SteamClient(cache),
+        cache,
+        QuotaLedger(cache.path),
+        KeyLookup("FAKEKEY", "env", tmp_path / ".env"),
+    )
+    gg = own.gg
+    own.close()
+    assert gg._http.is_closed and own.steam._http.is_closed
+
+    injected = make_ctx(tmp_path, world())
+    injected.close()
+    assert not injected.steam._http.is_closed
+    assert not injected._gg._http.is_closed
+
+
+def test_run_stdio_closes_clients_even_when_run_fails(tmp_path, monkeypatch):
     ctx = make_ctx(tmp_path, world())
-    _ = ctx.gg
-    server_mod.close_clients(ctx)
-    assert ctx._gg._http.is_closed
-    assert ctx.steam._http.is_closed
+    closed = []
+    monkeypatch.setattr(ctx, "close", lambda: closed.append(True))
+    monkeypatch.setattr(server_mod, "build_context", lambda: ctx)
+    monkeypatch.setattr(server_mod, "install_log_redaction", lambda s: None)
+
+    def boom(self, transport="stdio"):
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(server_mod.MCPServer, "run", boom)
+    with pytest.raises(RuntimeError):
+        server_mod.run_stdio()
+    assert closed == [True]
 
 
 def test_main_module_exposes_main():
     assert callable(entry.main)
+
+
+def test_owned_source_token_value_and_close(tmp_path):
+    cache = Cache(tmp_path / "c.sqlite3")
+    lookup = KeyLookup(TOKEN, "env", tmp_path / ".env")
+    own = OwnedSource("http://bridge.invalid", lookup, cache)
+    assert own.token_value() == TOKEN
+    own.close()  # nothing created yet: no-op
+    http = own._client()
+    own.close()
+    assert http.is_closed
