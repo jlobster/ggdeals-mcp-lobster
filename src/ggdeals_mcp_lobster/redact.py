@@ -25,8 +25,8 @@ def redact_text(text: str, secret: str | None) -> str:
 
 def _redact_all(text: str) -> str:
     text = redact_text(text, None)
-    for secret in _secrets:
-        text = redact_text(text, secret)
+    for secret in sorted(_secrets, key=len, reverse=True):
+        text = text.replace(secret, _MASK)
     return text
 
 
@@ -40,8 +40,14 @@ def _redact_record(record: logging.LogRecord) -> None:
         record.stack_info = _redact_all(record.stack_info)
     try:
         message = record.getMessage()
-    except Exception:  # noqa: BLE001 - malformed log call; leave the record alone
-        return
+    except Exception:  # noqa: BLE001 - malformed log call: fail closed
+        parts = [str(record.msg)]
+        args = record.args
+        if isinstance(args, dict):
+            parts.extend(repr(v) for v in args.values())
+        elif args:
+            parts.extend(repr(a) for a in args)
+        message = " ".join(parts)
     record.msg = _redact_all(message)
     record.args = ()
 

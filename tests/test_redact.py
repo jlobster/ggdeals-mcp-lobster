@@ -66,3 +66,20 @@ def test_exception_traceback_is_redacted(caplog):
     formatter = logging.Formatter()
     text = "\n".join(formatter.format(r) for r in caplog.records)
     assert "ConnectError" in text and "s3cr3t" not in text
+
+
+def test_malformed_log_call_is_redacted(caplog):
+    install_log_redaction(["s3cr3t"])
+    caplog.set_level(logging.WARNING)
+    log = logging.getLogger("ggdeals_mcp_lobster.z")
+    log.warning("%s %s", "https://x/?key=s3cr3t")  # noqa: PLE1206
+    assert caplog.records
+    assert all("s3cr3t" not in r.getMessage() for r in caplog.records)
+
+
+def test_overlapping_secrets_fully_redacted(caplog):
+    install_log_redaction(["abc", "abcdef"])
+    caplog.set_level(logging.WARNING)
+    logging.getLogger("ggdeals_mcp_lobster.w").warning("token abcdef end")
+    text = caplog.records[-1].getMessage()
+    assert "***" in text and "def" not in text and "abc" not in text
