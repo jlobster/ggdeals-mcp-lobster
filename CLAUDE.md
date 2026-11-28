@@ -16,7 +16,7 @@ An MCP server that exposes the official GG.deals API (game prices, historical lo
 
 ## Commands
 
-Each command below was run once before being listed. Commands with `< /dev/null` are for a POSIX shell (Git Bash on Windows).
+Each command below was run once before being listed, except the last one (`-m live`), which has not been run yet. Commands with `< /dev/null` are for a POSIX shell (Git Bash on Windows).
 
 - `uv sync`: install the project and dev tools.
 - `uv run pytest`: the default suite (excludes `live` and `steam_live`).
@@ -24,7 +24,7 @@ Each command below was run once before being listed. Commands with `< /dev/null`
 - `uv run pytest -m steam_live`: hits the real, keyless Steam services; weekly in CI. A failure means a Steam endpoint changed, so fix the parser.
 - `uv run ruff check .` and `uv run ruff format --check .`: lint and format check.
 - `uv run ggdeals-mcp-lobster < /dev/null`: start the server over stdio; it exits when stdin closes.
-- `uv run pytest -m live -s`: needs `GGDEALS_API_KEY` and spends real quota; run it by hand with the user, never in CI.
+- `uv run pytest -m live -s` (not yet run; for the first live run with the user): needs `GGDEALS_API_KEY` and spends real quota; run it by hand with the user, never in CI.
 
 CI (`.github/workflows/ci.yml`) runs a uv job and a pip job on Linux, Windows and macOS with Python 3.11 and 3.15.
 
