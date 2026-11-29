@@ -42,13 +42,13 @@ If you use [Playnite](https://playnite.link) as your game library, the server ca
 
 **What ITAD adds:**
 
-- **Your account data.** Through OAuth, an ITAD server can read your waitlist, collection and ignore list, and ITAD can sync your collection from stores such as Steam. That gives an assistant an owned-games and wishlist view on any operating system, without Playnite. This server does not read ITAD data; the assistant combines the two answers.
+- **Your account data.** Through OAuth, an ITAD server can read your waitlist, collection and ignore list, and ITAD can sync your collection and waitlist from linked store accounts such as Steam (Steam's "Game details" privacy setting must be public for that). That gives an assistant an owned-games and wishlist view on any operating system, without Playnite. This server does not read ITAD data; the assistant combines the two answers.
 - **Price history per store, and other regions.** ITAD keeps a store-by-store price history and lets you choose a country. This server is fixed to US prices.
-- **Stores beyond Steam keys.** GG.deals' API prices only Steam games; ITAD also covers games sold on other storefronts.
+- **Stores beyond Steam keys.** GG.deals' API prices only Steam games; ITAD also tracks other storefronts, such as GOG, the Epic Games Store, the EA, Ubisoft and Microsoft stores, and Blizzard.
 
 **What this server adds:**
 
-- **Keyshops.** GG.deals lists third-party key resellers next to retail stores; ITAD tracks official stores only.
+- **Keyshops.** GG.deals lists grey-market keyshops next to retail stores. ITAD leaves out marketplaces and grey-market shops; it tracks official stores and authorized key sellers such as Fanatical and Humble.
 - **Decision workflows.** `deal_verdict`, `edition_value`, `evaluate_bundle` and `similar_deals` combine prices with Steam ratings, edition contents and similar-game discovery, so one call answers "should I buy this, and where?".
 
 **Running both:** add each server to your MCP client under its own name (for example `ggdeals` and `itad`). Each needs its own API key; ITAD's account features also need an OAuth token. Both servers spend their own API quota, so ask for a cross-check only when it matters.
