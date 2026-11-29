@@ -8,7 +8,7 @@ An MCP server that exposes the official GG.deals API (game prices, historical lo
 
 **Status:** implemented (thirteen tools, stdio). Decided:
 
-- Python ≥ 3.11, built on the official `mcp` SDK 2.x, where the old `FastMCP` class is now `MCPServer` (`from mcp.server.mcpserver import MCPServer`). Distributed from GitHub only (`jlobster/ggdeals-mcp-lobster`, private for now, to be made public later); not published to PyPI (user decision, 2026-11-29). Users run it with `uvx --from git+https://github.com/jlobster/ggdeals-mcp-lobster ggdeals-mcp-lobster` (preferred) or pip/pipx install of the same `git+https` URL. The package and command name stay `ggdeals-mcp-lobster`.
+- Python ≥ 3.11, built on the official `mcp` SDK 2.x, where the old `FastMCP` class is now `MCPServer` (`from mcp.server.mcpserver import MCPServer`). Distributed from GitHub only (`jlobster/ggdeals-mcp-lobster`, public since 2026-11-29); not published to PyPI (user decision, 2026-11-29). Users run it with `uvx --from git+https://github.com/jlobster/ggdeals-mcp-lobster ggdeals-mcp-lobster` (preferred) or pip/pipx install of the same `git+https` URL. The package and command name stay `ggdeals-mcp-lobster`.
 - Design spec: `docs/superpowers/specs/2026-11-22-bargain-hunter-design.md`, local only, because `docs/superpowers/` has been git-ignored and untracked since 2026-11-29 (approved; its "Versions checked" table holds the dependency floors).
 - Owned games come from an optional Playnite Bridge (REST, bearer token in the keyring as `playnite_token`); treat that token like the API key.
 - Roadmap, not code: MCP Skills (until the extension leaves beta) and Steam-native ownership. See the spec's "Roadmap" section. The local checkout folder is still named `ggdeals-mcp`.
