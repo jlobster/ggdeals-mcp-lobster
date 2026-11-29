@@ -42,6 +42,7 @@ CI (`.github/workflows/ci.yml`) runs a uv job and a pip job on Linux, Windows an
 ## API reference
 
 - `api-docs/` is the GG.deals API reference for people and agents: `README.md` covers auth, regions, rate limits and errors, followed by one page per API. `api-docs/openapi.yaml` is an OpenAPI 3.1 description that passes `uvx openapi-spec-validator api-docs/openapi.yaml`.
+- `docs/companions.md` is the user guide for Playnite owned-game filtering and for pairing with an IsThereAnyDeal MCP server; the README links to it instead of repeating it.
 - `docs/superpowers/` (git-ignored, local only) holds design specs and implementation plans only; keep API material out of it.
 - `docs-src/*.htm` holds the official pages, saved from a logged-in browser on 2026-11-22. They are git-ignored because they contain a session CSRF token. gg.deals returns HTTP 403 to automated fetches, so ask the user to re-save the pages when the docs change, then update `api-docs/` and the spec. To read one as text: `pup '.content-section text{}' < docs-src/<file>.htm`.
 - `api-docs/` is written in our own words, not copied from gg.deals. Keep it that way, and use illustrative values in examples.
