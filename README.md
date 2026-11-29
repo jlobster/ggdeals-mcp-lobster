@@ -195,6 +195,31 @@ The key is looked up only when `STEAM_ID` is set. With a key, a custom URL name 
 
 `status` shows the Steam setup: whether a profile and a key are configured (never the key), the resolved SteamID64, where the key came from, and the owned list's size and age. `refresh_owned` re-reads the owned list from Steam at once.
 
+**4. Optional: check your setup and family-shared games live.** From a checkout of this repository (`git clone https://github.com/jlobster/ggdeals-mcp-lobster`, then `uv sync`), one test reads your real owned list and wishlist and prints counts and any error message, never the key:
+
+```
+uv run pytest -m live -s -k steam_account
+```
+
+It reads three environment variables and nothing else: not the keyring and not a `.env` file, so set them in the shell you run it from. It is skipped unless the first two are set.
+
+| Variable | What it is |
+| --- | --- |
+| `STEAM_ID` | Your profile, in any form step 1 accepts. |
+| `STEAM_WEB_API_KEY` | Your Steam Web API key from step 3. |
+| `STEAM_FAMILY_APPIDS` | Optional. A comma-separated list of Steam app IDs for games you play only through Steam Families (borrowed from a family member, not bought on your account), such as `620,1145350`. An app ID is the number in the game's store URL: `https://store.steampowered.com/app/620/` is `620`. The test prints which of them Steam's owned list includes, which shows whether this server can see your family-shared games through Steam. The server itself never reads this variable. |
+
+In PowerShell, for this window only (the key is typed at a hidden prompt and kept out of your shell history):
+
+```powershell
+$env:STEAM_ID = "<your name or SteamID64>"
+$env:STEAM_WEB_API_KEY = Read-Host -MaskInput "Steam Web API key"
+$env:STEAM_FAMILY_APPIDS = "<app ID>,<app ID>"
+uv run pytest -m live -s -k steam_account
+```
+
+In a POSIX shell, use `read -rs STEAM_WEB_API_KEY && export STEAM_WEB_API_KEY` for the key and `export` for the other two.
+
 ## The fourteen tools
 
 Each entry gives an example prompt. "Quota" means GG.deals API records (see [Quota and cache](#quota-and-cache)).
