@@ -20,7 +20,6 @@ from ..context import AppContext
 from ..errors import ToolError
 from ..gameref import GameRef
 from ..models import Bundle, BundleTierGame, GamePrices, ResultMeta
-from ..owned import OwnedUnavailable
 from ..pricing import ChannelChoice, best_price
 from ..resolve import resolve
 from .ratings import owned_gap
@@ -107,22 +106,18 @@ def _standalone(
 def _owned_steam_titles(
     ctx: AppContext, games: list[BundleTierGame]
 ) -> tuple[list[str] | None, str | None]:
-    """(titles owned on Steam per Playnite, reason the list is unavailable).
+    """(titles owned on Steam, reason the list is unavailable).
 
-    Both None when Playnite is not configured.
+    Steam's owned list decides when available, else Playnite's. Both None
+    when neither is configured.
     """
-    if not ctx.owned.configured:
+    if not ctx.ownership.configured:
         return None, None
     owned: list[str] = []
     for game in games:
-        reason: str | None = None
-        flags = None
-        try:
-            flags = ctx.owned.flags(None, game.title)
-        except OwnedUnavailable as exc:
-            reason = exc.reason
+        flags = ctx.ownership.flags(None, game.title)
         if flags is None:
-            return None, reason or owned_gap(ctx)
+            return None, owned_gap(ctx)
         if flags.owned_on_steam:
             owned.append(game.title)
     return owned, None

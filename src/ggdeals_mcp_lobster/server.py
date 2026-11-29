@@ -1,4 +1,4 @@
-"""The MCP server: thirteen read-only tools over the workflows.
+"""The MCP server: fourteen read-only tools over the workflows.
 
 A failure the model should see is RETURNED as an is_error result. Raising
 MCPError would become a JSON-RPC error that the model never sees.
@@ -33,8 +33,8 @@ INSTRUCTIONS = (
     "channels are both shown, side by side. Keyshops are third-party key "
     "resellers (grey market). A null price means unknown, never free. Steam "
     "provides only ratings and discovery, never a price used for a verdict. "
-    "Never ask the user for the API key in chat; it is read from the OS "
-    "keyring, an environment variable or a .env file."
+    "Never ask the user for the API key or the Steam Web API key in chat; "
+    "they are read from the OS keyring, an environment variable or a .env file."
 )
 GAME_FORMS = (
     "`game` is one string: a Steam app ID (620) or store URL "
@@ -70,9 +70,8 @@ def _ok_result(data: dict[str, Any]) -> CallToolResult:
 
 
 def secrets_of(ctx: AppContext) -> list[str]:
-    """The API key and Playnite token, whichever exist."""
-    found = [ctx.key.key, ctx.owned.token_value()]
-    return [s for s in found if s]
+    """The API key, Playnite token and Steam Web API key, whichever exist."""
+    return ctx.secrets()
 
 
 def _parse(ctx: AppContext, text: str) -> GameRef:
@@ -212,8 +211,8 @@ def create_server(ctx: AppContext) -> MCPServer:
         description=(
             "Find discounted games similar to the seed (by Steam tags) that are "
             "at or near their historical low and pass the rating and price "
-            "filters. Needs a Steam app ID. exclude_owned drops games Playnite "
-            "says are owned on Steam. " + GAME_FORMS
+            "filters. Needs a Steam app ID. exclude_owned drops games owned on "
+            "Steam (per Steam's owned list, else Playnite). " + GAME_FORMS
         ),
         annotations=READ_ONLINE,
     )
@@ -306,6 +305,30 @@ def create_server(ctx: AppContext) -> MCPServer:
 
     @server.tool(
         description=(
+            "Price the configured Steam account's wishlist and rank it like "
+            "price_check_list. The profile comes from the server's STEAM_ID "
+            "setting, never from chat. The wishlist must be public; a private "
+            "or empty one returns NOT_FOUND with how to make it public. Games "
+            "are taken in Steam's wishlist order and at most max_records are "
+            "priced (owned games, when excluded, do not count)."
+        ),
+        annotations=READ_ONLINE,
+    )
+    def price_check_wishlist(
+        channel: ChannelChoice = "either",
+        near_pct: Number | None = None,
+        exclude_owned: bool = False,
+        max_records: int = 100,
+    ) -> CallToolResult:
+        def work() -> dict[str, Any]:
+            pct = _fraction(near_pct, "near_pct")
+            cap = _count(max_records, "max_records") or 0
+            return verdict.price_check_wishlist(ctx, channel, pct, exclude_owned, cap)
+
+        return _run(ctx, "price_check_wishlist", work)
+
+    @server.tool(
+        description=(
             "Compare a price you were offered with the game's historical low "
             "in one channel (retail or keyshop). price is in USD. " + GAME_FORMS
         ),
@@ -322,7 +345,8 @@ def create_server(ctx: AppContext) -> MCPServer:
         description=(
             "Configuration and quota state: whether a key is set and where it "
             "came from (never the key), last known quota, cache location and "
-            "size, Playnite state. Costs no quota."
+            "size, Playnite and Steam account state (never a key). Costs no "
+            "quota."
         ),
         annotations=READ_LOCAL,
     )
@@ -331,8 +355,9 @@ def create_server(ctx: AppContext) -> MCPServer:
 
     @server.tool(
         description=(
-            "Re-read the owned-games list from Playnite now, bypassing the "
-            "12 h cache. Returns at once; check status for progress."
+            "Re-read owned games now, bypassing the 12 h caches: Steam's list "
+            "is re-read in this call, Playnite's in the background (check "
+            "status for progress)."
         ),
         annotations=READ_ONLINE,
     )

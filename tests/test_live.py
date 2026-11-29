@@ -122,3 +122,40 @@ def test_steam_live_appdetails(steam):
     assert details.appid == 1145350
     assert details.name == "Hades II"
     assert isinstance(details.dlc, list)
+
+
+# -- Steam account (owned games and wishlist) -----------------------------------
+# Reads STEAM_ID and STEAM_WEB_API_KEY from the environment only, never the
+# keyring. Run by hand: `uv run pytest -m live -s -k steam_account`.
+
+needs_steam_account = pytest.mark.skipif(
+    not (os.environ.get("STEAM_ID") and os.environ.get("STEAM_WEB_API_KEY")),
+    reason="STEAM_ID and STEAM_WEB_API_KEY are not both set",
+)
+
+
+@pytest.mark.live
+@needs_steam_account
+def test_live_steam_account_owned_and_wishlist(tmp_path):
+    from ggdeals_mcp_lobster.credentials import KeyLookup
+    from ggdeals_mcp_lobster.errors import ToolError
+    from ggdeals_mcp_lobster.steam_account import SteamAccount
+
+    acct = SteamAccount(
+        os.environ["STEAM_ID"],
+        KeyLookup(os.environ["STEAM_WEB_API_KEY"], "env", tmp_path / ".env"),
+        Cache(tmp_path / "cache.sqlite3"),
+    )
+    try:
+        lst = acct.owned()
+        print()
+        print(f"steamid resolved: {acct.steamid() is not None}")
+        print(f"owned games: {len(lst.appids) if lst else None}")
+        print(f"owned error: {acct.owned_error()}")
+        try:
+            print(f"wishlist size: {len(acct.wishlist())}")
+        except ToolError as err:
+            print(f"wishlist: {err.code}: {err.message[:120]}")
+        assert lst is not None, acct.owned_error()
+    finally:
+        acct.close()

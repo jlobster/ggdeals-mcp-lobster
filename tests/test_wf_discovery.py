@@ -212,7 +212,7 @@ def test_similar_excludes_owned_before_pricing(tmp_path):
 def test_similar_owned_notes(tmp_path):
     w = similar_world()
     out = similar_deals(make_ctx(tmp_path, w), parse_game("1001"))
-    assert out["owned_unavailable"] == "Playnite not configured"
+    assert out["owned_unavailable"].startswith("no owned-games source configured")
     loading = similar_deals(
         make_ctx(tmp_path / "l", w, owned=FakeOwned(loading=True)), parse_game("1001")
     )

@@ -79,7 +79,7 @@ def find_game(ctx: AppContext, title: str, limit: int = 10) -> dict[str, Any]:
     failure: SteamUnavailable | None = None
     found = []
     # A pasted GG.deals URL must not reach a Steam request or the cache.
-    safe = scrub_title(title, [ctx.key.key or "", ctx.owned.token_value() or ""])
+    safe = scrub_title(title, ctx.secrets())
     try:
         found = ctx.steam.search(safe, max(limit, 0))[: max(limit, 0)]
     except SteamUnavailable as exc:
@@ -186,9 +186,9 @@ def similar_deals(
         "seed": {"appid": seed_id, "name": seed.name, "resolved_from": how}
     }
 
-    drop_owned = exclude_owned and ctx.owned.configured
-    if exclude_owned and not ctx.owned.configured:
-        out["owned_unavailable"] = "Playnite not configured"
+    drop_owned = exclude_owned and ctx.ownership.configured
+    if exclude_owned and not drop_owned:
+        out["owned_unavailable"] = owned_gap(ctx)
     owned_ids: set[int] = set()
 
     def drop(appid: int) -> bool:
@@ -198,7 +198,7 @@ def similar_deals(
             return True
         if not drop_owned:
             return False
-        flags = ctx.owned.flags(appid, None)
+        flags = ctx.ownership.flags(appid, None)
         if flags is None:
             out["owned_unavailable"] = owned_gap(ctx)
             drop_owned = False  # no list yet: nothing can be dropped

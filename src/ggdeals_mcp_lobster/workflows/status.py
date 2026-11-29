@@ -12,6 +12,10 @@ PLAYNITE_NOTE = (
     "Set PLAYNITE_BRIDGE_URL and the playnite_token keyring entry "
     "to enable owned-game filtering"
 )
+STEAM_NOTE = (
+    "Set STEAM_ID and store a Steam Web API key (keyring entry "
+    "steam_web_api_key, or STEAM_WEB_API_KEY) to read owned games from Steam"
+)
 
 
 def _playnite(ctx: AppContext) -> dict[str, Any]:
@@ -40,12 +44,20 @@ def status(ctx: AppContext) -> dict[str, Any]:
         "cache_size_bytes": ctx.cache.size_bytes(),
         "region": "us",
         "playnite": _playnite(ctx),
+        "steam_account": ctx.steam_account.status(),
         "meta": _meta(ctx),
     }
 
 
 def refresh_owned(ctx: AppContext) -> dict[str, Any]:
+    """Re-read Steam's owned list now (one call) and start a Playnite re-read."""
     out: dict[str, Any] = {}
+    account = ctx.steam_account
+    if account.owned_configured:
+        out["steam_refreshed"] = account.refresh_owned()
+    else:
+        out["steam_refreshed"] = False
+        out["steam_note"] = STEAM_NOTE
     if not ctx.owned.configured:
         out["started"] = False
         out["note"] = PLAYNITE_NOTE
@@ -54,5 +66,6 @@ def refresh_owned(ctx: AppContext) -> dict[str, Any]:
         if not out["started"]:
             out["note"] = "a load is already running"
     out["playnite"] = _playnite(ctx)
+    out["steam_account"] = account.status()
     out["meta"] = _meta(ctx)
     return out
