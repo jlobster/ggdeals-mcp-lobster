@@ -22,7 +22,7 @@ Not affiliated with GG.deals or Valve. Steam is a trademark of Valve.
 
 You need a free GG.deals API key (create one in your GG.deals account settings) and Python 3.11 or newer. The package works on Windows, macOS and Linux.
 
-The package is not on PyPI yet. The commands below that name `ggdeals-mcp-lobster` as a package work once it is published to PyPI. Until then, run them from a clone of this repository: replace `uvx ggdeals-mcp-lobster` with `uvx --from . ggdeals-mcp-lobster`, and `pipx install ggdeals-mcp-lobster` or `pip install ggdeals-mcp-lobster` with `pipx install .` or `pip install .`.
+The server is installed straight from this GitHub repository; it is not published to PyPI. To pin a release, append `@<tag-or-commit>` to the `git+https://...` URL. From a local clone you can use `.` in place of the URL (`uvx --from . ggdeals-mcp-lobster`, `pip install .`).
 
 Any of the three routes below gives you a command that starts the server over stdio. Started by hand it waits silently for an MCP client, which is normal (press Ctrl+C to stop it).
 
@@ -31,13 +31,13 @@ Any of the three routes below gives you a command that starts the server over st
 [uv](https://docs.astral.sh/uv/) runs the server without a permanent install:
 
 ```
-uvx ggdeals-mcp-lobster
+uvx --from git+https://github.com/jlobster/ggdeals-mcp-lobster ggdeals-mcp-lobster
 ```
 
 Claude Code:
 
 ```
-claude mcp add ggdeals -- uvx ggdeals-mcp-lobster
+claude mcp add ggdeals -- uvx --from git+https://github.com/jlobster/ggdeals-mcp-lobster ggdeals-mcp-lobster
 ```
 
 Claude Desktop: add this to `claude_desktop_config.json` (Settings, Developer, Edit Config), then restart Claude Desktop:
@@ -47,7 +47,7 @@ Claude Desktop: add this to `claude_desktop_config.json` (Settings, Developer, E
   "mcpServers": {
     "ggdeals": {
       "command": "uvx",
-      "args": ["ggdeals-mcp-lobster"]
+      "args": ["--from", "git+https://github.com/jlobster/ggdeals-mcp-lobster", "ggdeals-mcp-lobster"]
     }
   }
 }
@@ -56,7 +56,7 @@ Claude Desktop: add this to `claude_desktop_config.json` (Settings, Developer, E
 ### pipx
 
 ```
-pipx install ggdeals-mcp-lobster
+pipx install git+https://github.com/jlobster/ggdeals-mcp-lobster
 ```
 
 This puts a `ggdeals-mcp-lobster` command on your PATH. Claude Code:
@@ -82,7 +82,7 @@ Claude Desktop:
 Install into a virtual environment, or any Python you are happy to add packages to:
 
 ```
-pip install ggdeals-mcp-lobster
+pip install git+https://github.com/jlobster/ggdeals-mcp-lobster
 ```
 
 The server then starts with `ggdeals-mcp-lobster` or `python -m ggdeals_mcp_lobster`. Claude Code:
@@ -285,8 +285,7 @@ Nothing below is built yet.
 ## Documentation
 
 - [`api-docs/`](api-docs/README.md): a reference for the GG.deals API (authentication, regions, rate limits, errors, prices, bundles), with an OpenAPI 3.1 description in [`api-docs/openapi.yaml`](api-docs/openapi.yaml).
-- [`docs/superpowers/`](docs/superpowers): the design spec and implementation plan for this server.
-- [`CLAUDE.md`](CLAUDE.md): working notes for contributors using Claude Code, with the build, test and lint commands.
+- [`AGENTS.md`](AGENTS.md): working notes for contributors and coding agents, with the build, test and lint commands. `CLAUDE.md` imports it for Claude Code.
 
 ## License
 
