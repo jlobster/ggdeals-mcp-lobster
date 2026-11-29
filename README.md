@@ -17,6 +17,7 @@ Not affiliated with GG.deals or Valve. Steam is a trademark of Valve.
 - [Quota and cache](#quota-and-cache)
 - [Roadmap](#roadmap)
 - [Documentation](#documentation)
+- [Sources](#sources)
 
 ## Install
 
@@ -275,6 +276,18 @@ Nothing below is built yet.
 - [Companions](docs/companions.md): Playnite owned-game filtering, and running an IsThereAnyDeal MCP server next to this one.
 - [`api-docs/`](api-docs/README.md): a reference for the GG.deals API (authentication, regions, rate limits, errors, prices, bundles), with an OpenAPI 3.1 description in [`api-docs/openapi.yaml`](api-docs/openapi.yaml).
 - [`AGENTS.md`](AGENTS.md): working notes for contributors and coding agents, with the build, test and lint commands. `CLAUDE.md` imports it for Claude Code.
+
+## Sources
+
+Other projects this server borrowed from or was checked against. None of their code is copied here.
+
+- [pierro-bn/gg-deals-mcp](https://github.com/pierro-bn/gg-deals-mcp) (MIT): an earlier GG.deals MCP server. Its `src/client.ts` gave the first picture of the Prices API response shape (`currentRetail`, `historicalKeyshops` and so on), before the official docs were available; [`api-docs/`](api-docs/README.md) was then checked against GG.deals' own pages. Also a general reference for the tool design.
+- [brewek/mcp-server-ggdeals](https://github.com/brewek/mcp-server-ggdeals): another GG.deals MCP server. Source of the idea of resolving game titles through Steam's store search, which `find_game` and title input use. Otherwise a general reference.
+- [jlobster/itad-mcp-lobster](https://github.com/jlobster/itad-mcp-lobster): the IsThereAnyDeal MCP server described in [Companions](docs/companions.md). It set the scope of this server (no ITAD features duplicated here), and its tool list and the IsThereAnyDeal API spec were used to check the ITAD claims on that page.
+- [modelcontextprotocol/python-sdk](https://github.com/modelcontextprotocol/python-sdk): the official MCP Python SDK this server is built on; its v2 docs and migration notes were the reference for `MCPServer` and the test client.
+- [modelcontextprotocol/ext-skills](https://github.com/modelcontextprotocol/ext-skills): the MCP Skills extension behind the "Bundled skills" [Roadmap](#roadmap) item.
+- [pydantic/httpx2](https://github.com/pydantic/httpx2): the HTTP client; the tests fake HTTP responses with its `MockTransport`.
+- [python-openapi/openapi-spec-validator](https://github.com/python-openapi/openapi-spec-validator): validation of [`api-docs/openapi.yaml`](api-docs/openapi.yaml).
 
 ## License
 
