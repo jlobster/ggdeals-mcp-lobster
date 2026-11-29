@@ -156,6 +156,14 @@ def test_live_steam_account_owned_and_wishlist(tmp_path):
             print(f"wishlist size: {len(acct.wishlist())}")
         except ToolError as err:
             print(f"wishlist: {err.code}: {err.message[:120]}")
+        # Family-shared coverage: set STEAM_FAMILY_APPIDS to a few app IDs you
+        # play only through Steam Families, and see whether Steam lists them.
+        family = [
+            int(x) for x in os.environ.get("STEAM_FAMILY_APPIDS", "").split(",") if x
+        ]
+        if family and lst is not None:
+            listed = sorted(set(family) & lst.appids)
+            print(f"family-shared app IDs listed as owned: {listed} of {family}")
         assert lst is not None, acct.owned_error()
     finally:
         acct.close()

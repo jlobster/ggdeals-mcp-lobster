@@ -26,7 +26,7 @@ Each command below was run once before being listed. Commands with `< /dev/null`
 - `uv run ruff check .` and `uv run ruff format --check .`: lint and format check.
 - `uv run ggdeals-mcp-lobster < /dev/null`: start the server over stdio; it exits when stdin closes.
 - `uv run pytest -m live -s`: first run with the user on 2026-11-28. Needs `GGDEALS_API_KEY` and spends about 3 quota records; run it by hand with the user, never in CI.
-- `uv run pytest -m live -s -k steam_account`: the Steam owned-games and wishlist check. Needs `STEAM_ID` and `STEAM_WEB_API_KEY` in the environment (never read from the keyring); skipped without them.
+- `uv run pytest -m live -s -k steam_account`: the Steam owned-games and wishlist check. Needs `STEAM_ID` and `STEAM_WEB_API_KEY` in the environment (never read from the keyring); skipped without them. Optional `STEAM_FAMILY_APPIDS` (comma-separated) prints which family-shared games Steam lists as owned.
 
 CI (`.github/workflows/ci.yml`) runs a uv job and a pip job on Linux, Windows and macOS with Python 3.11 and 3.15.
 

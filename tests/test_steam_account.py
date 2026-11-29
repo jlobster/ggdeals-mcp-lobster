@@ -408,3 +408,18 @@ def test_steam_only_has_no_playnite_fields(tmp_path):
     own = Ownership(unconfigured, account(tmp_path, FakeSteam()))
     assert own.configured
     assert own.describe(620, None) == {"owned_on_steam": True, "owned_per": "steam"}
+
+
+def test_failed_vanity_lookup_backs_off_per_game(tmp_path):
+    fake = FakeSteam()
+    fake.fail = httpx2.ConnectError("down")
+    clock = Clock()
+    acct = account(tmp_path, fake, profile="example-user", clock=clock)
+    own = Ownership(FakePlaynite(steam={1}), acct)
+    for appid in range(10):
+        own.flags(appid, None)
+    assert len(fake.requests) == 1
+    assert own.describe(1, None)["owned_per"] == "playnite"
+    fake.fail = None
+    clock.now += RETRY_BACKOFF + 1
+    assert own.flags(620, None).owned_per == "steam"

@@ -42,8 +42,7 @@ PRIVACY_HELP = (
     "To include your wishlist, make it public: sign in at "
     f"{PRIVACY_SETTINGS_URL} (Steam: your profile, Edit Profile, Privacy "
     "Settings), set both 'My profile' and 'Game details' to Public, then "
-    "try again. "
-    "Steam can take a few minutes to apply the change."
+    "try again."
 )
 
 OWNED_TTL = 43200  # 12 h, like the Playnite list
@@ -431,6 +430,9 @@ class SteamAccount:
         """The owned list, or None (see owned_error()). Never raises."""
         if not self.owned_configured:
             return None
+        with self._lock:
+            if self._steamid is None and self._clock() < self._retry_at:
+                return None  # a failed name lookup is not retried per game
         try:
             return self._load_owned(force=False)
         except _Failure as f:  # profile resolution failed

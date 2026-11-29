@@ -469,3 +469,19 @@ def test_search_tolerates_null_metascore(tmp_path):
     body["items"][0]["metascore"] = None
     client, _ = make(tmp_path, json_handler(body))
     assert client.search("hades")[0].metascore is None
+
+
+def test_items_chunks_long_id_lists(tmp_path):
+    calls = []
+
+    def handler(request):
+        payload = json.loads(request.url.params["input_json"])
+        ids = [i["appid"] for i in payload["ids"]]
+        calls.append(len(ids))
+        rows = [{"id": a, "appid": a, "name": f"g{a}"} for a in ids]
+        return httpx2.Response(200, json={"response": {"store_items": rows}})
+
+    client = SteamClient(Cache(tmp_path / "c.sqlite3"), http=mock_http(handler))
+    got = client.items(list(range(1, 251)))
+    assert len(got) == 250
+    assert calls == [100, 100, 50]
