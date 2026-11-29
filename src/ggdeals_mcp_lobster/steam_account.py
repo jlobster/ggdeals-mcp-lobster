@@ -42,7 +42,9 @@ PRIVACY_HELP = (
     "To include your wishlist, make it public: sign in at "
     f"{PRIVACY_SETTINGS_URL} (Steam: your profile, Edit Profile, Privacy "
     "Settings), set both 'My profile' and 'Game details' to Public, then "
-    "try again."
+    "try again. Before you do, note that a public 'Game details' setting also "
+    "lets anyone see every game you own, your playtime and when you last "
+    "played, so decide first whether you are comfortable with that."
 )
 
 OWNED_TTL = 43200  # 12 h, like the Playnite list

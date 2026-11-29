@@ -172,7 +172,11 @@ Two features read your own Steam account. Both are off until you set them up, an
 
 **1. Tell the server who you are.** Set `STEAM_ID` to your 17-digit SteamID64, your profile URL (`https://steamcommunity.com/profiles/<id>/` or `https://steamcommunity.com/id/<name>/`) or your custom URL name. Put it in your environment, or as a `STEAM_ID=...` line in the `.env` file in your user config folder (see [`.env` file](#env-file)). A `.env` in the folder the server starts from is ignored for this setting. A custom URL name is looked up once and cached for 24 hours.
 
-**2. Make the wishlist and library visible.** Steam returns nothing for a profile whose details are private. Sign in at <https://steamcommunity.com/my/edit/settings> (in Steam: your profile, **Edit Profile**, **Privacy Settings**) and set **My profile** and **Game details** to **Public**. If your wishlist cannot be read, `price_check_wishlist` returns `NOT_FOUND` with these steps. Steam answers a private wishlist and an empty one in exactly the same way, so the message says what it can rule out (it checks whether your profile is public) and does not guess beyond that.
+**2. Make the wishlist and library visible.** Steam returns nothing for a profile whose details are private. Sign in at <https://steamcommunity.com/my/edit/settings> (in Steam: your profile, **Edit Profile**, **Privacy Settings**) and set **My profile** and **Game details** to **Public**.
+
+> **Before you change that setting:** a public **Game details** setting shows more than your wishlist. It also lets anyone see every game you own, your playtime and when you last played. Two things are not yet checked live: whether the wishlist needs **Game details** public (and not only **My profile**), and whether owned games (read with your own Steam Web API key) need either setting public at all. Decide whether you are comfortable with a public library before you change it.
+
+If your wishlist cannot be read, `price_check_wishlist` returns `NOT_FOUND` with these steps. Steam answers a private wishlist and an empty one in exactly the same way, so the message says what it can rule out (it checks whether your profile is public) and does not guess beyond that.
 
 **3. For owned games, store a Steam Web API key.** Get one at <https://steamcommunity.com/dev/apikey>. The key is handled exactly like the GG.deals key: never a tool argument, never shown in a result, an error or a log, and looked up in the same order under its own names:
 

@@ -187,6 +187,7 @@ def test_private_or_empty_wishlist_explains_how_to_make_it_public(
     assert phrase in err.value.message
     assert PRIVACY_SETTINGS_URL in err.value.message
     assert "Game details" in err.value.message
+    assert "every game you own" in err.value.message
     # Never cached: making it public takes effect on the next call.
     fake.wishlist = fixture("wishlist.json")
     assert acct.wishlist()[0] == 1145350
