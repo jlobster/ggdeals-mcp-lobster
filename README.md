@@ -12,7 +12,7 @@ Not affiliated with GG.deals or Valve. Steam is a trademark of Valve.
 - [Naming a game](#naming-a-game)
 - [Limitations](#limitations)
 - [Verification](#verification)
-- [Optional: Playnite owned-game filtering](#optional-playnite-owned-game-filtering)
+- [Companions](#companions)
 - [Which features depend on Steam](#which-features-depend-on-steam)
 - [Quota and cache](#quota-and-cache)
 - [Roadmap](#roadmap)
@@ -177,7 +177,7 @@ Each entry gives an example prompt. "Quota" means GG.deals API records (see [Quo
 | `price_check_list` | Prices a list of games and ranks them by how close each is to its low. | "Here is my wishlist: ... Which ones are at their lowest price?" |
 | `is_good_price` | Compares a price you were offered with the game's historical low in one channel (retail or keyshop). | "A key shop wants $12.50 for Hades II. Is that good?" |
 | `status` | Shows whether a key is configured and where it came from (never the key), quota state, cache location and size, and Playnite state. No quota. | "Check the GG.deals server status." |
-| `refresh_owned` | Re-reads your owned-games list from Playnite now instead of waiting for the cache to expire. Needs Playnite set up. | "Refresh my owned games from Playnite." |
+| `refresh_owned` | Re-reads your owned-games list from Playnite now instead of waiting for the cache to expire. Needs Playnite set up (see [Companions](docs/companions.md)). | "Refresh my owned games from Playnite." |
 | `lookup_prices` | Raw GG.deals prices for exact IDs or slugs. An escape hatch for when you want the unprocessed data. | "Look up raw prices for app IDs 1145350 and 620." |
 | `lookup_bundles` | Raw GG.deals bundles for exact IDs or slugs. | "Show the raw bundle data for the slug `hades-ii`." |
 
@@ -210,7 +210,7 @@ Every result says how your input was read: `resolved_from` echoes what you gave,
 - **Steam and PC only.** GG.deals' API offers prices only for Steam games, packages and bundles. This is a limit of that API, not a choice made here.
 - **US prices only.** The server always asks for the US region and has no region option. It assumes you want to buy a key you can redeem in the US, which includes US, North America and Global keys. Keys locked to other regions are not what is being priced, and a keyshop offer that looks cheaper may not activate for you.
 - **No wishlist filtering.** The server cannot read your Steam wishlist. Pass a list of games to `price_check_list` instead.
-- **Owned-game filtering works only through Playnite**, and only if you set it up (below). "Owned per Playnite" is what Playnite's library says. It is not proof that you hold a license.
+- **Owned-game filtering works only through Playnite**, which runs on Windows only, and only if you set it up (see [Companions](docs/companions.md#playnite-filter-out-games-you-already-own)). "Owned per Playnite" is what Playnite's library says. It is not proof that you hold a license.
 - **Keyshops are the grey market.** Keyshop prices come from third-party resellers of Steam keys. They are often cheaper than retail and sometimes riskier. The tools show retail and keyshop prices side by side so you can decide.
 - **Steam's own endpoints are undocumented.** Ratings, title search, edition contents and similar-game discovery use public Steam web services that Valve does not document and may change without notice. When one breaks, the features that need it say so and everything else keeps working (see [Which features depend on Steam](#which-features-depend-on-steam)). A weekly CI job tests those endpoints.
 - **The API rate limit is shared and counted per record** (see [Quota and cache](#quota-and-cache)).
@@ -224,24 +224,12 @@ Checked live on 2026-11-28:
 - **Steam:** the store endpoints the server uses returned the expected fields, tags came back ordered by weight, and one batched lookup of more than 150 apps worked.
 - **Playnite:** tested against a real library of about 4,600 games. Steam-owned, family-shared and other-store games were classified separately, hidden games were included, and a repeat load within 12 hours came from the cache.
 
-## Optional: Playnite owned-game filtering
+## Companions
 
-If you use [Playnite](https://playnite.link) as your game library, the server can flag games you already own and drop them from `similar_deals` (`exclude_owned`, on by default there) and `price_check_list` (`exclude_owned`, off by default). Without this setup every tool still works; owned fields are simply absent.
+Two optional extras are described on their own page, [Companions](docs/companions.md):
 
-1. Install the Playnite Bridge add-on in Playnite. It serves your library over a local REST API protected by a bearer token.
-2. Bind the Bridge to localhost (`127.0.0.1`) where its settings allow, so nothing else on your network can reach your library.
-3. Tell the server where the Bridge is: set `PLAYNITE_BRIDGE_URL`, for example `http://127.0.0.1:<port>`, as an environment variable or in the `.env` file in your user config folder. A `.env` in the folder the server happens to start from is deliberately ignored for this setting, so an untrusted project folder cannot redirect your token to another host.
-4. Store the token in the keyring, typing `playnite_token` literally and pasting the token only at the hidden prompt:
-
-   ```
-   uvx keyring set ggdeals-mcp-lobster playnite_token
-   ```
-
-   The environment variable `PLAYNITE_BRIDGE_TOKEN` and the two `.env` files work as fallbacks, in the same order as for the API key.
-
-The first read of a large library takes a couple of minutes. It runs in the background when the server starts, and tools never wait for it: until it finishes, owned fields say the list is still loading, and `status` shows progress. The list is cached for 12 hours, and a tool call after that starts a background re-read (after a failed read it waits 5 minutes before trying again). If Playnite is unreachable later, a copy up to 7 days old is used, and results say so.
-
-What the flags mean: games owned on Steam per Playnite are dropped by `exclude_owned`. Games that are family-shared or owned on another store are flagged but never dropped, since you may still want a better price. Only entries from Playnite's Steam library count as owned on Steam.
+- **Playnite owned-game filtering** (Windows only). Through the local Playnite Bridge add-on, the server can flag games you already own and leave them out of `similar_deals` and `price_check_list`.
+- **An IsThereAnyDeal MCP server next to this one**, such as [itad-mcp-lobster](https://github.com/jlobster/itad-mcp-lobster). It overlaps on current prices, historical lows and bundles, and adds your ITAD waitlist and collection, per-store price history and other regions.
 
 ## Which features depend on Steam
 
@@ -284,6 +272,7 @@ Nothing below is built yet.
 
 ## Documentation
 
+- [Companions](docs/companions.md): Playnite owned-game filtering, and running an IsThereAnyDeal MCP server next to this one.
 - [`api-docs/`](api-docs/README.md): a reference for the GG.deals API (authentication, regions, rate limits, errors, prices, bundles), with an OpenAPI 3.1 description in [`api-docs/openapi.yaml`](api-docs/openapi.yaml).
 - [`AGENTS.md`](AGENTS.md): working notes for contributors and coding agents, with the build, test and lint commands. `CLAUDE.md` imports it for Claude Code.
 
