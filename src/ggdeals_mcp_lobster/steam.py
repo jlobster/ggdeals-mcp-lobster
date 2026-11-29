@@ -23,6 +23,7 @@ _REGION = "us"
 _TTL_DETAILS = 86400
 _TTL_SEARCH = 3600
 _TIMEOUT = 10.0
+_GETITEMS_CHUNK = 100
 _CONTEXT = {"language": "english", "country_code": "US"}
 
 _SEARCH_URL = "https://store.steampowered.com/api/storesearch/"
@@ -375,15 +376,19 @@ class SteamClient:
                 missing.append(appid)
             else:
                 result[appid] = item
-        if missing:
-            rows = self._getitems(
-                [{"appid": a} for a in missing],
+        rows: list[_StoreRow] = []
+        # IDs travel in the URL: 217 worked in one call (2026-11-29), but a
+        # long wishlist with a raised cap could exceed it, so chunk at 100.
+        for start in range(0, len(missing), _GETITEMS_CHUNK):
+            rows += self._getitems(
+                [{"appid": a} for a in missing[start : start + _GETITEMS_CHUNK]],
                 {
                     "include_reviews": True,
                     "include_tag_count": 20,
                     "include_all_purchase_options": True,
                 },
             )
+        if missing:
             for row in rows:
                 summary = row.reviews.summary_filtered if row.reviews else None
                 best = row.best_purchase_option

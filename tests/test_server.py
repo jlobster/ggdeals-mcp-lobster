@@ -28,6 +28,7 @@ TOOLS = {
     "evaluate_bundle",
     "bundles_ending_soon",
     "price_check_list",
+    "price_check_wishlist",
     "is_good_price",
     "status",
     "refresh_owned",
@@ -74,7 +75,7 @@ def playnite_ctx(tmp_path, w):
     return ctx
 
 
-async def test_lists_thirteen_tools_with_readonly_annotations(tmp_path):
+async def test_lists_fourteen_tools_with_readonly_annotations(tmp_path):
     server = create_server(make_ctx(tmp_path, world()))
     async with Client(server) as client:
         listed = await client.list_tools()
@@ -438,3 +439,101 @@ async def test_status_explains_url_without_token(tmp_path):
     assert out["playnite"]["error"] == (
         "PLAYNITE_BRIDGE_URL is set but no playnite_token was found"
     )
+
+
+# -- Steam account: wishlist, owned games, secrets ------------------------------
+
+
+def steam_ctx(tmp_path, w, fake, key=None, profile=None):
+    from test_steam_account import SID, STEAM_KEY, account
+
+    ctx = make_ctx(tmp_path, w)
+    ctx.steam_account = account(
+        tmp_path / "steam",
+        fake,
+        profile=profile or SID,
+        key=STEAM_KEY if key is None else key,
+    )
+    return ctx
+
+
+def wishlist_world():
+    w = world()
+    w.prices["by-steam-app-id"]["1145350"] = gp("Hades II", "hades-ii", "29.99", "20")
+    w.prices["by-steam-app-id"]["400"] = gp("Portal", "portal", "9.99", "2.00")
+    w.prices["by-steam-app-id"]["220"] = gp("Half-Life 2", "half-life-2", "9.99", "3")
+    return w
+
+
+async def test_price_check_wishlist_caps_and_drops_owned(tmp_path):
+    from test_steam_account import SID, FakeSteam
+
+    w = wishlist_world()
+    fake = FakeSteam()  # wishlist 1145350, 620, 400, 220; Steam owns 620, 400, 70
+    server = create_server(steam_ctx(tmp_path, w, fake))
+    result = await call(
+        server, "price_check_wishlist", exclude_owned=True, max_records=1
+    )
+    assert not result.is_error
+    data = body(result)
+    assert data["wishlist"] == {"steam_id": SID, "size": 4}
+    assert [r["game"]["title"] for r in data["results"]] == ["Hades II"]
+    assert data["results"][0]["owned"]["owned_per"] == "steam"
+    excluded = [e["game"]["appid"] for e in data["excluded_owned"]]
+    assert excluded == [620, 400]  # dropped before pricing, outside the cap
+    assert data["not_checked_over_cap"] == [{"input": "220", "appid": 220}]
+    assert "max_records is 1" in data["not_checked_note"]
+    assert w.gg_ids("by-steam-app-id") == [["1145350"]]
+
+
+async def test_price_check_wishlist_private_says_how_to_fix(tmp_path):
+    from test_steam_account import FakeSteam, fixture
+
+    fake = FakeSteam()
+    fake.wishlist = fixture("wishlist_empty.json")
+    fake.profile = fixture("profile_friendsonly.xml")
+    server = create_server(steam_ctx(tmp_path, wishlist_world(), fake))
+    result = await call(server, "price_check_wishlist")
+    assert result.is_error
+    err = body(result)
+    assert err["code"] == "NOT_FOUND"
+    assert "steamcommunity.com/my/edit/settings" in err["message"]
+    assert "Game details" in err["message"]
+
+
+async def test_price_check_wishlist_without_profile(tmp_path):
+    server = create_server(make_ctx(tmp_path, wishlist_world()))
+    result = await call(server, "price_check_wishlist")
+    assert result.is_error
+    assert body(result)["code"] == "MISSING_STEAM_ID"
+
+
+async def test_steam_key_never_in_any_output(tmp_path, caplog):
+    import httpx2
+    from test_steam_account import STEAM_KEY, FakeSteam
+
+    caplog.set_level(logging.DEBUG)
+    ctx = steam_ctx(tmp_path, wishlist_world(), FakeSteam())
+    server_mod.install_log_redaction(server_mod.secrets_of(ctx))
+    assert STEAM_KEY in server_mod.secrets_of(ctx)
+    server = create_server(ctx)
+    texts = []
+    for name, args in [
+        ("status", {}),
+        ("refresh_owned", {}),
+        ("deal_verdict", {"game": "620"}),
+        ("price_check_wishlist", {"exclude_owned": True}),
+    ]:
+        texts.append((await call(server, name, **args)).content[0].text)
+    fake = FakeSteam()
+    fake.fail = httpx2.ConnectError(f"https://api.steampowered.com/?key={STEAM_KEY}")
+    broken = create_server(steam_ctx(tmp_path / "b", wishlist_world(), fake))
+    for name in ("status", "refresh_owned", "price_check_wishlist"):
+        texts.append((await call(broken, name)).content[0].text)
+    joined = " ".join(texts)
+    assert STEAM_KEY not in joined
+    assert STEAM_KEY not in caplog.text
+    data = json.loads(texts[0])
+    assert data["steam_account"]["key_configured"] is True
+    assert json.loads(texts[1])["steam_refreshed"] is True
+    assert json.loads(texts[2])["owned"]["owned_per"] == "steam"

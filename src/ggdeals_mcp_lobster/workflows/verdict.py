@@ -10,7 +10,7 @@ from typing import Any
 
 from ..context import AppContext
 from ..errors import ToolError
-from ..gameref import GameRef
+from ..gameref import GameRef, parse_game
 from ..ggdeals import FetchResult, IdType
 from ..models import GamePrices, ResultMeta
 from ..pricing import (
@@ -241,8 +241,14 @@ def _resolve_all(
     drop_owned: bool,
     unpriced: list[dict[str, Any]],
     excluded: list[dict[str, Any]],
+    cap: int | None = None,
+    over_cap: list[dict[str, Any]] | None = None,
 ) -> list[ResolvedGame]:
-    """Resolve titles first; a failure is that entry's problem, not the list's."""
+    """Resolve titles first; a failure is that entry's problem, not the list's.
+
+    With `cap`, games past the first `cap` kept ones go to `over_cap` unpriced.
+    Owned games are dropped first, so they never use up the cap.
+    """
     kept: list[ResolvedGame] = []
     seen: set[Key] = set()
     for ref in refs:
@@ -261,7 +267,7 @@ def _resolve_all(
             continue
         seen.add(key)
         if drop_owned and resolved.appid is not None:
-            flags = ctx.owned.flags(resolved.appid, None)
+            flags = ctx.ownership.flags(resolved.appid, None)
             if flags is not None and flags.owned_on_steam:
                 excluded.append(
                     {
@@ -274,6 +280,13 @@ def _resolve_all(
                     }
                 )
                 continue  # no record is spent on a game already owned
+        if cap is not None and len(kept) >= cap:
+            if over_cap is not None:
+                skipped: dict[str, Any] = {"input": ref.value}
+                if resolved.appid is not None:
+                    skipped["appid"] = resolved.appid
+                over_cap.append(skipped)
+            continue
         kept.append(resolved)
     return kept
 
@@ -284,18 +297,22 @@ def price_check_list(
     channel: ChannelChoice = "either",
     near_pct: Decimal = DEFAULT_NEAR_PCT,
     exclude_owned: bool = False,
+    max_records: int | None = None,
 ) -> dict[str, Any]:
     _ = ctx.gg
     unpriced: list[dict[str, Any]] = []
+    over_cap: list[dict[str, Any]] = []
     excluded: list[dict[str, Any]] = []
     out: dict[str, Any] = {}
-    drop_owned = exclude_owned and ctx.owned.configured
-    if exclude_owned and not ctx.owned.configured:
-        out["owned_unavailable"] = "Playnite not configured"
-    elif drop_owned and ctx.owned.flags(None, None) is None:
+    drop_owned = exclude_owned and ctx.ownership.configured
+    if (exclude_owned and not drop_owned) or (
+        drop_owned and ctx.ownership.flags(None, None) is None
+    ):
         out["owned_unavailable"] = owned_gap(ctx)
 
-    to_price = _resolve_all(ctx, refs, drop_owned, unpriced, excluded)
+    to_price = _resolve_all(
+        ctx, refs, drop_owned, unpriced, excluded, max_records, over_cap
+    )
     groups: dict[IdType, list[ResolvedGame]] = {}
     for resolved in to_price:
         groups.setdefault(resolved.id_type, []).append(resolved)
@@ -361,7 +378,42 @@ def price_check_list(
             "meta": meta_dict(meta),
         }
     )
+    if max_records is not None:
+        out["not_checked_over_cap"] = over_cap
+        if over_cap:
+            out["not_checked_note"] = (
+                f"{len(over_cap)} games were not priced because max_records is "
+                f"{max_records}; raise it (quota allowing) to price more"
+            )
     return out
+
+
+# -- price_check_wishlist ----------------------------------------------------
+
+
+def price_check_wishlist(
+    ctx: AppContext,
+    channel: ChannelChoice = "either",
+    near_pct: Decimal = DEFAULT_NEAR_PCT,
+    exclude_owned: bool = False,
+    max_records: int = 100,
+) -> dict[str, Any]:
+    """price_check_list over the configured Steam account's public wishlist.
+
+    Games are taken in Steam's wishlist order; the first `max_records` that
+    are not dropped as owned are priced.
+    """
+    _ = ctx.gg  # fail on a missing GG.deals key before contacting Steam
+    account = ctx.steam_account
+    appids = account.wishlist()
+    refs = [parse_game(str(appid)) for appid in appids]
+    out = price_check_list(
+        ctx, refs, channel, near_pct, exclude_owned, max(max_records, 0)
+    )
+    return {
+        "wishlist": {"steam_id": account.steamid(), "size": len(appids)},
+        **out,
+    }
 
 
 # -- raw lookups -------------------------------------------------------------

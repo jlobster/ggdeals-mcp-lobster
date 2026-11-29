@@ -10,7 +10,6 @@ from typing import Any
 from ..context import AppContext
 from ..errors import SteamUnavailable
 from ..ggdeals import IdType
-from ..owned import OwnedUnavailable
 from ..steam import StoreItem
 
 STEAM_PRICE_LABEL = "Steam store price (not used for the verdict)"
@@ -110,43 +109,12 @@ def steam_price_for(
 
 
 def owned_gap(ctx: AppContext) -> str:
-    """Why a configured Playnite source has no usable list right now."""
-    status = ctx.owned.status()
-    if status.loading:
-        if status.progress is not None:
-            done, total = status.progress
-            return f"owned list still loading ({done} of {total})"
-        return "owned list still loading"
-    return status.error or "owned list not available yet"
+    """Why no owned flags are available right now (Steam and Playnite)."""
+    return ctx.ownership.gap()
 
 
 def owned_for(
     ctx: AppContext, appid: int | None, title: str | None
 ) -> dict[str, Any] | None:
-    """Owned flags per Playnite. Reads the current list; never waits for a load."""
-    owned = ctx.owned
-    if not owned.configured:
-        return None
-    reason: str | None = None
-    flags = None
-    try:
-        flags = owned.flags(appid, title)
-    except OwnedUnavailable as exc:
-        reason = exc.reason
-    if flags is None:
-        return {"owned_unavailable": reason or owned_gap(ctx)}
-    out: dict[str, Any] = {
-        "owned_on_steam": flags.owned_on_steam,
-        "family_shared": flags.family_shared,
-        "owned_elsewhere": list(flags.owned_elsewhere),
-        "source": "per Playnite",
-    }
-    lst = owned.current()
-    if lst is not None and lst.stale:
-        out["stale"] = True  # Playnite was unreachable; this is an older copy
-        age = owned.status().age_seconds
-        if age is not None:
-            out["owned_list_age_hours"] = age // 3600
-    if lst is not None and lst.incomplete:
-        out["incomplete"] = lst.incomplete  # entries whose details failed to load
-    return out
+    """Owned flags, Steam first, then Playnite. Never waits for a Playnite load."""
+    return ctx.ownership.describe(appid, title)

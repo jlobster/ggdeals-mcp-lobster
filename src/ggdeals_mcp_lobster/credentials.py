@@ -20,6 +20,9 @@ ENV_VAR = "GGDEALS_API_KEY"
 PLAYNITE_USERNAME = "playnite_token"
 PLAYNITE_TOKEN_ENV = "PLAYNITE_BRIDGE_TOKEN"
 PLAYNITE_URL_ENV = "PLAYNITE_BRIDGE_URL"
+STEAM_KEY_USERNAME = "steam_web_api_key"
+STEAM_KEY_ENV = "STEAM_WEB_API_KEY"
+STEAM_ID_ENV = "STEAM_ID"
 
 KeySource = Literal["keyring", "env", "user_env_file", "cwd_env_file"]
 
@@ -97,6 +100,10 @@ def find_api_key(**kw) -> KeyLookup:
 
 def find_playnite_token(**kw) -> KeyLookup:
     return find_secret(PLAYNITE_USERNAME, PLAYNITE_TOKEN_ENV, **kw)
+
+
+def find_steam_key(**kw) -> KeyLookup:
+    return find_secret(STEAM_KEY_USERNAME, STEAM_KEY_ENV, **kw)
 
 
 def find_setting(

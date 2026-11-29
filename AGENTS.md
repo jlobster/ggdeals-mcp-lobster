@@ -6,12 +6,13 @@ Guidance for coding agents (Codex, Claude Code and others) working in this repos
 
 An MCP server that exposes the official GG.deals API (game prices, historical lows, bundles) as tools. It is meant for anyone to install, on any OS.
 
-**Status:** implemented (thirteen tools, stdio). Decided:
+**Status:** implemented (fourteen tools, stdio). Decided:
 
 - Python ≥ 3.11, built on the official `mcp` SDK 2.x, where the old `FastMCP` class is now `MCPServer` (`from mcp.server.mcpserver import MCPServer`). Distributed from GitHub only (`jlobster/ggdeals-mcp-lobster`, public since 2026-11-29); not published to PyPI (user decision, 2026-11-29). Users run it with `uvx --from git+https://github.com/jlobster/ggdeals-mcp-lobster ggdeals-mcp-lobster` (preferred) or pip/pipx install of the same `git+https` URL. The package and command name stay `ggdeals-mcp-lobster`.
 - Design spec: `docs/superpowers/specs/2026-11-22-bargain-hunter-design.md`, local only, because `docs/superpowers/` has been git-ignored and untracked since 2026-11-29 (approved; its "Versions checked" table holds the dependency floors).
 - Owned games come from an optional Playnite Bridge (REST, bearer token in the keyring as `playnite_token`); treat that token like the API key.
-- Roadmap, not code: MCP Skills (until the extension leaves beta) and Steam-native ownership. See the spec's "Roadmap" section. The local checkout folder is still named `ggdeals-mcp`.
+- Your Steam account is optional: `STEAM_ID` (setting) enables `price_check_wishlist` (keyless, public wishlist only); a Steam Web API key (keyring entry `steam_web_api_key`, then `STEAM_WEB_API_KEY`, then the two `.env` files) adds owned games from Steam, which override Playnite for `owned_on_steam` (`owned_per`). Treat that key like the API key.
+- Roadmap, not code: MCP Skills (until the extension leaves beta). See the README "Roadmap" section. The local checkout folder is still named `ggdeals-mcp`.
 - API key lookup order: OS keyring (`keyring`, service `ggdeals-mcp-lobster`, entry `api_key`) → `GGDEALS_API_KEY` environment variable → `.env` in the user config folder → `./.env`. It is never a tool argument and is never echoed. `.env` files are git-ignored; `.env.example` is the template.
 
 ## Commands
@@ -25,6 +26,7 @@ Each command below was run once before being listed. Commands with `< /dev/null`
 - `uv run ruff check .` and `uv run ruff format --check .`: lint and format check.
 - `uv run ggdeals-mcp-lobster < /dev/null`: start the server over stdio; it exits when stdin closes.
 - `uv run pytest -m live -s`: first run with the user on 2026-11-28. Needs `GGDEALS_API_KEY` and spends about 3 quota records; run it by hand with the user, never in CI.
+- `uv run pytest -m live -s -k steam_account`: the Steam owned-games and wishlist check. Needs `STEAM_ID` and `STEAM_WEB_API_KEY` in the environment (never read from the keyring); skipped without them. Optional `STEAM_FAMILY_APPIDS` (comma-separated) prints which family-shared games Steam lists as owned. User-facing explanation: README "Your Steam account", step 4.
 
 CI (`.github/workflows/ci.yml`) runs a uv job and a pip job on Linux, Windows and macOS with Python 3.11 and 3.15.
 
@@ -32,11 +34,11 @@ CI (`.github/workflows/ci.yml`) runs a uv job and a pip job on Linux, Windows an
 
 `src/ggdeals_mcp_lobster/`: clients, then workflows, then `server.py`.
 
-- **Clients:** `ggdeals.py` (GG.deals: dedupe, batching, quota, cache, redaction), `steam.py` (four undocumented Steam services, each validated strictly and isolated by a circuit breaker), `owned.py` (optional Playnite Bridge), with `cache.py` (SQLite), `quota.py` (ledger in the same file), `credentials.py` (key lookup) and `context.py` (shared `AppContext`).
+- **Clients:** `ggdeals.py` (GG.deals: dedupe, batching, quota, cache, redaction), `steam.py` (four undocumented Steam services, each validated strictly and isolated by a circuit breaker), `owned.py` (optional Playnite Bridge), `steam_account.py` (your Steam profile: wishlist, owned games, vanity resolution; fixed failure strings because the key rides in the URL), `ownership.py` (Steam-over-Playnite precedence behind `ctx.ownership`), with `cache.py` (SQLite), `quota.py` (ledger in the same file), `credentials.py` (key lookup) and `context.py` (shared `AppContext`).
 - **Workflows** (`workflows/`): orchestration and arithmetic, returning plain dicts; `pricing.py` and `bundles_math.py` are pure.
-- **`server.py`:** thin `MCPServer` tool definitions (thirteen tools), boundary validation (`INVALID_INPUT`) and error-to-result mapping. Failures are returned as `is_error` results, never raised.
-- **Boundary rules:** redact the key and Playnite token everywhere (`redact.py`; never log or return a URL with `key=`); reserve quota with `QuotaLedger.reserve(n)` before every request; money is `Decimal` and a `null` price stays `None`; any Steam failure becomes `SteamUnavailable`, which degrades one feature and never crashes a tool.
-- **Fixtures:** `tests/fixtures/` holds GG.deals responses built from the official examples, Steam responses captured 2026-11-22, and Playnite Bridge-shaped responses, all sanitised. HTTP is tested with `httpx2.MockTransport`.
+- **`server.py`:** thin `MCPServer` tool definitions (fourteen tools), boundary validation (`INVALID_INPUT`) and error-to-result mapping. Failures are returned as `is_error` results, never raised.
+- **Boundary rules:** redact the key, Playnite token and Steam Web API key everywhere (`ctx.secrets()`, `redact.py`; never log or return a URL with `key=`); reserve quota with `QuotaLedger.reserve(n)` before every request; money is `Decimal` and a `null` price stays `None`; any Steam store failure becomes `SteamUnavailable`, which degrades one feature and never crashes a tool; a Steam account failure falls back to Playnite for owned flags, and Steam's empty `{"response":{}}` is never cached or read as "owns nothing".
+- **Fixtures:** `tests/fixtures/` holds GG.deals responses built from the official examples, Steam store responses captured 2026-11-22, Steam account responses (wishlist, owned games, profile XML) shaped after probes on 2026-11-29 with a made-up SteamID, and Playnite Bridge-shaped responses, all sanitised. HTTP is tested with `httpx2.MockTransport`.
 - **Known limitation:** SDK-level type errors (a non-integer `limit`) come back as plain SDK text, not this server's JSON error body.
 
 ## API reference

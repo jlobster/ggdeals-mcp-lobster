@@ -9,6 +9,7 @@ ErrorCode = Literal[
     "UPSTREAM_ERROR",
     "STEAM_UNAVAILABLE",
     "INVALID_INPUT",
+    "MISSING_STEAM_ID",
 ]
 
 SteamService = Literal["storesearch", "getitems", "query", "appdetails"]

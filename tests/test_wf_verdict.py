@@ -555,7 +555,7 @@ def test_list_exclude_owned_without_playnite_is_noted(tmp_path):
     out = price_check_list(make_ctx(tmp_path, world), games("620"), exclude_owned=True)
     assert len(out["results"]) == 1
     assert out["excluded_owned"] == []
-    assert out["owned_unavailable"] == "Playnite not configured"
+    assert out["owned_unavailable"].startswith("no owned-games source configured")
     assert "owned" not in out["results"][0]
 
 
@@ -653,7 +653,8 @@ def test_owned_for_states(tmp_path):
     got = owned_for(ok, 1, "x")
     assert got["owned_on_steam"] is True
     assert got["owned_elsewhere"] == ["Epic"]
-    assert got["source"] == "per Playnite"
+    assert got["owned_per"] == "playnite"
+    assert got["family_and_elsewhere_per"] == "playnite"
 
 
 def test_owned_for_reports_age_of_a_stale_list(tmp_path):
