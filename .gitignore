@@ -5,3 +5,11 @@ docs-src/
 .env
 .env.*
 !.env.example
+
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+dist/
+.pytest_cache/
+.ruff_cache/

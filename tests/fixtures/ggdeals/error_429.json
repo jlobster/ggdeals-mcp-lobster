@@ -1,0 +1,9 @@
+{
+  "success": false,
+  "data": {
+    "name": "Too Many Requests",
+    "message": "Rate limit exceeded for this example.",
+    "code": 429,
+    "status": 429
+  }
+}

@@ -1,0 +1,293 @@
+# ggdeals-mcp-lobster
+
+An MCP server that gives an AI assistant the [GG.deals](https://gg.deals) price data: is a game at its historical low, which bundles contain it, whether a bundle tier is worth it, and which discounted games are similar to one you like. Prices come from the official GG.deals API, in US dollars.
+
+Not affiliated with GG.deals or Valve. Steam is a trademark of Valve.
+
+## Contents
+
+- [Install](#install)
+- [Set up your API key](#set-up-your-api-key)
+- [The thirteen tools](#the-thirteen-tools)
+- [Naming a game](#naming-a-game)
+- [Limitations](#limitations)
+- [Verification](#verification)
+- [Optional: Playnite owned-game filtering](#optional-playnite-owned-game-filtering)
+- [Which features depend on Steam](#which-features-depend-on-steam)
+- [Quota and cache](#quota-and-cache)
+- [Roadmap](#roadmap)
+- [Documentation](#documentation)
+
+## Install
+
+You need a free GG.deals API key (create one in your GG.deals account settings) and Python 3.11 or newer. The package works on Windows, macOS and Linux.
+
+The package is not on PyPI yet. The commands below that name `ggdeals-mcp-lobster` as a package work once it is published to PyPI. Until then, run them from a clone of this repository: replace `uvx ggdeals-mcp-lobster` with `uvx --from . ggdeals-mcp-lobster`, and `pipx install ggdeals-mcp-lobster` or `pip install ggdeals-mcp-lobster` with `pipx install .` or `pip install .`.
+
+Any of the three routes below gives you a command that starts the server over stdio. Started by hand it waits silently for an MCP client, which is normal (press Ctrl+C to stop it).
+
+### uvx (preferred)
+
+[uv](https://docs.astral.sh/uv/) runs the server without a permanent install:
+
+```
+uvx ggdeals-mcp-lobster
+```
+
+Claude Code:
+
+```
+claude mcp add ggdeals -- uvx ggdeals-mcp-lobster
+```
+
+Claude Desktop: add this to `claude_desktop_config.json` (Settings, Developer, Edit Config), then restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "ggdeals": {
+      "command": "uvx",
+      "args": ["ggdeals-mcp-lobster"]
+    }
+  }
+}
+```
+
+### pipx
+
+```
+pipx install ggdeals-mcp-lobster
+```
+
+This puts a `ggdeals-mcp-lobster` command on your PATH. Claude Code:
+
+```
+claude mcp add ggdeals -- ggdeals-mcp-lobster
+```
+
+Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "ggdeals": {
+      "command": "ggdeals-mcp-lobster"
+    }
+  }
+}
+```
+
+### pip
+
+Install into a virtual environment, or any Python you are happy to add packages to:
+
+```
+pip install ggdeals-mcp-lobster
+```
+
+The server then starts with `ggdeals-mcp-lobster` or `python -m ggdeals_mcp_lobster`. Claude Code:
+
+```
+claude mcp add ggdeals -- python -m ggdeals_mcp_lobster
+```
+
+That works only if the `python` your client finds on PATH has the package installed. With a virtual environment, give the full path to the venv's Python instead, for example `claude mcp add ggdeals -- /path/to/.venv/bin/python -m ggdeals_mcp_lobster` (on Windows, `C:\path\to\.venv\Scripts\python.exe`).
+
+Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "ggdeals": {
+      "command": "python",
+      "args": ["-m", "ggdeals_mcp_lobster"]
+    }
+  }
+}
+```
+
+If you used a virtual environment, give the full path to its `python` as the command.
+
+## Set up your API key
+
+The server never takes the key as a tool argument and never shows it in a result, an error or a log. It looks for the key in this order and uses the first one it finds:
+
+1. **The OS keyring** (Windows Credential Manager, macOS Keychain, or the Secret Service on Linux). The key is stored encrypted. This is the preferred route.
+2. **The `GGDEALS_API_KEY` environment variable.**
+3. **A `.env` file in your user config folder** (locations below).
+4. **A `.env` file in the folder the server starts from.**
+
+### Keyring
+
+Run this once:
+
+```
+uvx keyring set ggdeals-mcp-lobster api_key
+```
+
+(With a pipx or pip install, `keyring set ggdeals-mcp-lobster api_key` works too if the `keyring` command is on your PATH. The `uvx` form always works.)
+
+Type `api_key` literally, exactly as shown above, in the command. The command then asks for a password with hidden input: paste your key there, and only there. Do not put your key in the command line. If the key ends up as the username, the server will not find it.
+
+If the keyring is unavailable (some headless Linux machines have no Secret Service), the server quietly moves on to the next source.
+
+### Environment variable
+
+macOS and Linux:
+
+```
+export GGDEALS_API_KEY="your-key"
+```
+
+Windows PowerShell:
+
+```
+$env:GGDEALS_API_KEY = "your-key"
+```
+
+Those set the variable for one shell only. To make it reach the server, set it in your system environment, or pass it in the client config (for Claude Code, add `-e GGDEALS_API_KEY=your-key` before the `--`). Caution: `-e` and a client config file store the key in plain text in the client's own config file. The keyring is preferred.
+
+### `.env` file
+
+Create a file named `.env` containing one line, `GGDEALS_API_KEY=your-key`, in your user config folder:
+
+| OS | Folder |
+|---|---|
+| Windows | `C:\Users\<you>\AppData\Local\ggdeals-mcp-lobster` |
+| macOS | `~/Library/Application Support/ggdeals-mcp-lobster` |
+| Linux | `~/.config/ggdeals-mcp-lobster` (or `$XDG_CONFIG_HOME/ggdeals-mcp-lobster`) |
+
+The `status` tool prints the exact path on your machine. A `.env` in the folder the server was started from also works; [`.env.example`](.env.example) is a template.
+
+A `.env` file is plain text. Anyone who can read your files can read the key, so never commit it or share it. If a key ever appears in a public place (a repository, a forum post, a pasted log or screenshot), treat it as compromised and generate a new one in your GG.deals account.
+
+## The thirteen tools
+
+Each entry gives an example prompt. "Quota" means GG.deals API records (see [Quota and cache](#quota-and-cache)).
+
+| Tool | What it does | Example prompt |
+|---|---|---|
+| `find_game` | Searches Steam by title and lists matches with app ID, Steam price, Metacritic score and platforms. No quota. | "Find the Steam app ID for Hades II." |
+| `deal_verdict` | Is the game at or near its historical low? Compares current and lowest prices for retail stores and keyshops separately, with ratings. `near_pct` sets how close counts as near (default 0.10). | "Is Hades II at a good price right now?" |
+| `bundle_check` | Active and upcoming bundles that contain the game, the cheapest tier against the best standalone price, and bundle history. | "Is Hades II in any bundle at the moment?" |
+| `edition_value` | Every Steam purchase option for a game (editions, packages, bundles), priced against its contents, and flags options cheaper than buying the parts. | "Which edition of this game is the best value?" |
+| `similar_deals` | Finds discounted games similar to one you name (by Steam tags) that are at or near their lows and pass your rating and price filters. | "Find games like Hades II that are at their lowest price and well reviewed, under $15." |
+| `evaluate_bundle` | Values one active bundle: per tier, the games' best current prices added up against the tier price. Pick it by title (`bundles_ending_soon` lists titles). A tier with any unpriced game shows no full total or discount, only the sum of the priced games and how many were priced. | "Is the current strategy-games bundle worth it? Check each tier." |
+| `bundles_ending_soon` | Active bundles ending within N days (default 7), optionally under a maximum tier price. | "Which bundles end this week for under $10?" |
+| `price_check_list` | Prices a list of games and ranks them by how close each is to its low. | "Here is my wishlist: ... Which ones are at their lowest price?" |
+| `is_good_price` | Compares a price you were offered with the game's historical low in one channel (retail or keyshop). | "A key shop wants $12.50 for Hades II. Is that good?" |
+| `status` | Shows whether a key is configured and where it came from (never the key), quota state, cache location and size, and Playnite state. No quota. | "Check the GG.deals server status." |
+| `refresh_owned` | Re-reads your owned-games list from Playnite now instead of waiting for the cache to expire. Needs Playnite set up. | "Refresh my owned games from Playnite." |
+| `lookup_prices` | Raw GG.deals prices for exact IDs or slugs. An escape hatch for when you want the unprocessed data. | "Look up raw prices for app IDs 1145350 and 620." |
+| `lookup_bundles` | Raw GG.deals bundles for exact IDs or slugs. | "Show the raw bundle data for the slug `hades-ii`." |
+
+Every price is exact: money is handled as decimal values, never floating point. A price of `null` means GG.deals has no value, never "free".
+
+Every result also carries a `meta` block: how many quota records the call spent, how many answers came from the cache, how much quota is left, and when the quota resets.
+
+If something goes wrong the tool returns a JSON error with a `code`: `MISSING_API_KEY`, `AUTH_ERROR`, `RATE_LIMITED`, `QUOTA_INSUFFICIENT`, `NOT_FOUND`, `UPSTREAM_ERROR`, `STEAM_UNAVAILABLE` or `INVALID_INPUT` (an argument the server rejected, such as a negative price).
+
+Known limitation: type errors caught by the MCP SDK before the server sees the call (for example a non-integer `limit`) come back as plain error text from the SDK, not in this server's JSON error format.
+
+## Naming a game
+
+Tools that take a game accept one string in any of these forms:
+
+| You give | Example |
+|---|---|
+| A Steam app ID | `1145350` |
+| A Steam store URL | `https://store.steampowered.com/app/1145350/Hades_II/` |
+| A Steam package or bundle | `sub:390036`, `bundle:61368`, or the matching `/sub/` or `/bundle/` store URL |
+| A GG.deals slug or game URL | `slug:hades-ii`, or `https://gg.deals/game/hades-ii/` |
+| A title | `Hades II` (looked up with Steam search) |
+
+Every result says how your input was read: `resolved_from` echoes what you gave, and `matched_by` says whether it was taken as an ID, a URL, a slug or a title. Check these before acting on a title match. An app ID or slug is exact and always preferable when you have one. Titles need Steam to be reachable. A title is read as a Steam app: an exact name match if there is one, otherwise the first app in the search results. For `bundle_check` that is all there is to it, and a title, slug, `sub:` or `bundle:` input all work.
+
+`edition_value` and `similar_deals` work from one Steam app, so they are stricter. They accept an app ID or Steam store URL, or a title that resolves to a Steam app. A slug works only if its GG.deals title exactly matches a Steam app's name (it costs one quota record to look that up); otherwise the tool says it needs a Steam app ID. `sub:` and `bundle:` inputs are rejected.
+
+## Limitations
+
+- **Steam and PC only.** GG.deals' API offers prices only for Steam games, packages and bundles. This is a limit of that API, not a choice made here.
+- **US prices only.** The server always asks for the US region and has no region option. It assumes you want to buy a key you can redeem in the US, which includes US, North America and Global keys. Keys locked to other regions are not what is being priced, and a keyshop offer that looks cheaper may not activate for you.
+- **No wishlist filtering.** The server cannot read your Steam wishlist. Pass a list of games to `price_check_list` instead.
+- **Owned-game filtering works only through Playnite**, and only if you set it up (below). "Owned per Playnite" is what Playnite's library says. It is not proof that you hold a license.
+- **Keyshops are the grey market.** Keyshop prices come from third-party resellers of Steam keys. They are often cheaper than retail and sometimes riskier. The tools show retail and keyshop prices side by side so you can decide.
+- **Steam's own endpoints are undocumented.** Ratings, title search, edition contents and similar-game discovery use public Steam web services that Valve does not document and may change without notice. When one breaks, the features that need it say so and everything else keeps working (see [Which features depend on Steam](#which-features-depend-on-steam)). A weekly CI job tests those endpoints.
+- **The API rate limit is shared and counted per record** (see [Quota and cache](#quota-and-cache)).
+
+## Verification
+
+Checked live on 2026-11-28:
+
+- **GG.deals US prices:** for three games, the US keyshop prices from the API matched the cheapest keyshop offer on gg.deals with the US region selected. EU results differed, so GG.deals applies the region filter. This check relies on GG.deals' US filter, as noted above.
+- **GG.deals rate limit:** `x-ratelimit-reset` is a Unix timestamp in seconds for the next minute. Most multi-tier bundles list every game in each tier; the server handles both list styles.
+- **Steam:** the store endpoints the server uses returned the expected fields, tags came back ordered by weight, and one batched lookup of more than 150 apps worked.
+- **Playnite:** tested against a real library of about 4,600 games. Steam-owned, family-shared and other-store games were classified separately, hidden games were included, and a repeat load within 12 hours came from the cache.
+
+## Optional: Playnite owned-game filtering
+
+If you use [Playnite](https://playnite.link) as your game library, the server can flag games you already own and drop them from `similar_deals` (`exclude_owned`, on by default there) and `price_check_list` (`exclude_owned`, off by default). Without this setup every tool still works; owned fields are simply absent.
+
+1. Install the Playnite Bridge add-on in Playnite. It serves your library over a local REST API protected by a bearer token.
+2. Bind the Bridge to localhost (`127.0.0.1`) where its settings allow, so nothing else on your network can reach your library.
+3. Tell the server where the Bridge is: set `PLAYNITE_BRIDGE_URL`, for example `http://127.0.0.1:<port>`, as an environment variable or in the `.env` file in your user config folder. A `.env` in the folder the server happens to start from is deliberately ignored for this setting, so an untrusted project folder cannot redirect your token to another host.
+4. Store the token in the keyring, typing `playnite_token` literally and pasting the token only at the hidden prompt:
+
+   ```
+   uvx keyring set ggdeals-mcp-lobster playnite_token
+   ```
+
+   The environment variable `PLAYNITE_BRIDGE_TOKEN` and the two `.env` files work as fallbacks, in the same order as for the API key.
+
+The first read of a large library takes a couple of minutes. It runs in the background when the server starts, and tools never wait for it: until it finishes, owned fields say the list is still loading, and `status` shows progress. The list is cached for 12 hours, and a tool call after that starts a background re-read (after a failed read it waits 5 minutes before trying again). If Playnite is unreachable later, a copy up to 7 days old is used, and results say so.
+
+What the flags mean: games owned on Steam per Playnite are dropped by `exclude_owned`. Games that are family-shared or owned on another store are flagged but never dropped, since you may still want a better price. Only entries from Playnite's Steam library count as owned on Steam.
+
+## Which features depend on Steam
+
+Prices and bundles come from GG.deals. Steam supplies ratings, title search, edition contents and discovery. If a Steam service stops working, here is what happens:
+
+| Feature | Uses Steam for | If Steam fails |
+|---|---|---|
+| Passing a title instead of an ID | Title search | The tool asks for an app ID or GG.deals slug instead. IDs and slugs keep working. |
+| Ratings in verdicts and lists | Review scores and Metacritic | Prices still return. The rating fields are empty and say why. Ratings in lists carry no Metacritic score; a single-game verdict does. |
+| `edition_value` | Purchase options and DLC lists | The tool returns `STEAM_UNAVAILABLE`, naming the service. |
+| `similar_deals` | Tags and the discounted-games query | The tool returns `STEAM_UNAVAILABLE`. It does not quietly ignore a rating filter it cannot apply. |
+| `find_game` | Title search | `STEAM_UNAVAILABLE`. |
+
+These never depend on Steam: `bundle_check` (with an ID or slug), `evaluate_bundle`, `bundles_ending_soon`, `is_good_price` (with an ID or slug), `price_check_list` (with IDs or slugs), `status`, and the raw lookups.
+
+After a Steam failure the server skips that service for 10 minutes, so one broken endpoint is not retried on every game in a list.
+
+## Quota and cache
+
+GG.deals allows **100 records per minute and 1000 per hour** per key, shared between prices and bundles. One record is one ID or slug in a request, and one page of active bundles counts as one record. A request that asks for more records than remain is refused whole by GG.deals, with no partial data. The server therefore checks its own tally before every request, never sends more than it has left, and reports `QUOTA_INSUFFICIENT` or marks results `quota_limited` instead of failing the whole job. The tools that take `max_records` let you cap a large job. The bundle-list pages that `evaluate_bundle` and `bundle_check` read to find a bundle (or to cross-check an open-ended one) are spent outside `max_records`; `status` shows what is left. Tools that cost nothing say so in the table above.
+
+Answers are cached on disk to save quota. Prices are kept for 1 hour; bundles by ID or slug for 6 hours; pages of active bundles for 30 minutes; Steam details for 24 hours; Steam search and discovery for 1 hour; the Playnite owned list for 12 hours. A cache problem is treated as a cache miss and never fails a tool.
+
+The cache is one SQLite file, `cache.sqlite3`, in your user cache folder, which holds no API key or Playnite token:
+
+| OS | Folder |
+|---|---|
+| Windows | `C:\Users\<you>\AppData\Local\ggdeals-mcp-lobster\Cache` |
+| macOS | `~/Library/Caches/ggdeals-mcp-lobster` |
+| Linux | `~/.cache/ggdeals-mcp-lobster` (or `$XDG_CACHE_HOME/ggdeals-mcp-lobster`) |
+
+Delete the file at any time to reset it. `status` prints its path and size.
+
+## Roadmap
+
+Nothing below is built yet.
+
+- **Bundled skills.** Guidance that teaches an assistant to use this server well: how to spend quota, which input form to choose, and how to read results (retail against keyshop, bundles with no end date, the US region assumption). It will use the MCP Skills extension, which is still in beta; the work waits until the extension is stable and the Python SDK supports it. Today the tool descriptions and the server's own instructions carry the essentials.
+- **Owned games straight from Steam.** Confirm ownership with Steam itself instead of relying on Playnite's copy of your library. The likely route is Steam's official Web API, which needs a free Steam Web API key and your SteamID64. Whether it covers private profiles and family-shared games is still to be checked. When it lands, Steam's answer would override Playnite's for games owned on Steam, and Playnite would stay the source for other stores.
+
+## Documentation
+
+- [`api-docs/`](api-docs/README.md): a reference for the GG.deals API (authentication, regions, rate limits, errors, prices, bundles), with an OpenAPI 3.1 description in [`api-docs/openapi.yaml`](api-docs/openapi.yaml).
+- [`docs/superpowers/`](docs/superpowers): the design spec and implementation plan for this server.
+- [`CLAUDE.md`](CLAUDE.md): working notes for contributors using Claude Code, with the build, test and lint commands.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
