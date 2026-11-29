@@ -1,7 +1,7 @@
 """Bundle workflows: per-game bundle check, bundle evaluator, ending soon.
 
 GG.deals bundle games carry no Steam app ID, so owned counting is by exact
-normalized title. Pagination URLs never reach this layer; only opaque tokens do.
+normalized title. Pagination URLs never reach this layer.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -65,12 +65,32 @@ def _value(prices: list[Decimal], picks: int | None) -> Decimal | None:
     return sum(chosen, Decimal(0))
 
 
-def _basis(priced: int, picks: int | None) -> str:
+def _tier_value(
+    prices: list[Decimal], total: int, picks: int | None
+) -> tuple[Decimal | None, Decimal | None, str, str]:
+    """(full value or None, priced-only value, "k of n", basis text).
+
+    The full value exists only when every game counted for the tier is priced;
+    otherwise it is None and the priced-only sum stands on its own.
+    """
+    partial = _value(prices, picks)
     if picks is None:
-        return "all games"
-    if priced >= picks:
-        return f"top {picks} picks"
-    return f"top {priced} of {picks} picks (only {priced} priced)"
+        complete = len(prices) == total
+        label = f"{len(prices)} of {total}"
+        basis = (
+            "all games"
+            if complete
+            else f"partial: {total - len(prices)} of {total} games unpriced"
+        )
+    else:
+        complete = len(prices) >= picks
+        label = f"{min(len(prices), picks)} of {picks}"
+        basis = (
+            f"top {picks} picks"
+            if complete
+            else f"partial: only {len(prices)} of {picks} picks priced"
+        )
+    return (partial if complete else None), partial, label, basis
 
 
 def _standalone(
@@ -110,19 +130,26 @@ def _owned_steam_titles(
 
 def _cross_check(
     ctx: AppContext,
-) -> tuple[list[Bundle] | None, bool, ResultMeta | None]:
-    """One all_active() call: (bundles, complete, meta); bundles None on failure."""
+) -> tuple[list[Bundle] | None, bool, ResultMeta | None, bool]:
+    """One all_active() call: (bundles, complete, meta, failed).
+
+    The cross-check is optional: a quota or upstream failure degrades the
+    answer (end_unknown) instead of failing the tool.
+    """
     failure: ToolError | None = None
     try:
         bundles, meta = ctx.gg.all_active()
     except ToolError as exc:
-        if exc.code not in _SOFT_CODES:
+        if exc.code not in (*_SOFT_CODES, "UPSTREAM_ERROR", "AUTH_ERROR"):
             raise
         failure = exc
     if failure is not None:
-        skipped = ResultMeta(quota_limited=True, reset_at=failure.reset_at)
-        return None, False, skipped
-    return bundles, not meta.quota_limited, meta
+        soft = failure.code in _SOFT_CODES
+        skipped = ResultMeta(
+            quota_limited=soft, reset_at=failure.reset_at if soft else None
+        )
+        return None, False, skipped, not soft
+    return bundles, not meta.quota_limited, meta, False
 
 
 # -- bundle_check ------------------------------------------------------------
@@ -166,8 +193,9 @@ def bundle_check(
 
     live: list[Bundle] | None = None
     live_complete = False
+    cross_failed = False
     if any(b.date_to is None for b in active):
-        live, live_complete, cross_meta = _cross_check(ctx)
+        live, live_complete, cross_meta, cross_failed = _cross_check(ctx)
         if cross_meta is not None:
             metas.append(cross_meta)
     live_titles = {b.title.casefold() for b in live or []}
@@ -245,7 +273,20 @@ def bundle_check(
             "last_seen": _iso(max(ended_dates)) if ended_dates else None,
             "cheapest_tier_ever": _s(min(ever)) if ever else None,
         },
-        "meta": meta_dict(merge_meta(*metas)),
+        "meta": {
+            **meta_dict(merge_meta(*metas)),
+            **(
+                {
+                    "cross_check_failed": True,
+                    "cross_check_note": (
+                        "the active-bundle cross-check failed, so open-ended "
+                        "bundles show end_unknown"
+                    ),
+                }
+                if cross_failed
+                else {}
+            ),
+        },
     }
 
 
@@ -303,15 +344,11 @@ def bundles_ending_soon(
 
 
 def _find_bundle(
-    ctx: AppContext, title: str | None, page_token: str | None, now: datetime
+    ctx: AppContext, title: str | None, now: datetime
 ) -> tuple[Bundle, ResultMeta]:
-    if title is None and page_token is None:
-        raise ToolError("NOT_FOUND", "give a bundle title or a page token")
-    if page_token is not None:
-        page, meta = ctx.gg.active_page(page_token)
-        pool = page.bundles
-    else:
-        pool, meta = ctx.gg.all_active()
+    if title is None:
+        raise ToolError("INVALID_INPUT", "give a bundle title")
+    pool, meta = ctx.gg.all_active()
     seen: set[str] = set()
     live: list[Bundle] = []
     for b in pool:
@@ -319,14 +356,11 @@ def _find_bundle(
         if bundle_status(b, now) == "active" and key not in seen:
             seen.add(key)
             live.append(b)
-    if title is not None:
-        wanted = title.strip().casefold()
-        exact = [b for b in live if b.title.casefold() == wanted]
-        live = (
-            exact
-            if len(exact) == 1
-            else [b for b in live if wanted in b.title.casefold()]
-        )
+    wanted = title.strip().casefold()
+    exact = [b for b in live if b.title.casefold() == wanted]
+    live = (
+        exact if len(exact) == 1 else [b for b in live if wanted in b.title.casefold()]
+    )
     if not live:
         if meta.quota_limited:
             raise ToolError(
@@ -337,8 +371,7 @@ def _find_bundle(
             )
         raise ToolError(
             "NOT_FOUND",
-            "no active bundle matches; try bundles_ending_soon to see titles, "
-            "or pass a page token",
+            "no active bundle matches; try bundles_ending_soon to see titles",
         )
     if len(live) > 1:
         names = "; ".join(sorted({b.title for b in live})[:_MAX_CANDIDATES])
@@ -351,12 +384,11 @@ def _find_bundle(
 def evaluate_bundle(
     ctx: AppContext,
     title: str | None = None,
-    page_token: str | None = None,
     max_records: int = 60,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     now = _now(now)
-    bundle, meta = _find_bundle(ctx, title, page_token, now)
+    bundle, meta = _find_bundle(ctx, title, now)
     tiers = ordered_tiers(bundle)
 
     # Every distinct game across tiers, in first-seen order.
@@ -396,14 +428,18 @@ def evaluate_bundle(
     for i, tier in enumerate(tiers):
         members = tier_games(bundle, i)
         priced = [(g, values[slug_of[g.url]]) for g in members if reason(g) is None]
-        value_sum = _value([v for _, v in priced], tier.games_count)
+        value_sum, priced_sum, priced_label, basis = _tier_value(
+            [v for _, v in priced], len(members), tier.games_count
+        )
         entry: dict[str, Any] = {
             "index": i,
             "price": str(tier.price),
             "games_count": tier.games_count,
             "game_count": len(members),
             "value_sum": _s(value_sum),
-            "value_basis": _basis(len(priced), tier.games_count),
+            "priced_value_sum": _s(priced_sum),
+            "priced_games": priced_label,
+            "value_basis": basis,
             "unpriced_games": [
                 {"title": g.title, "reason": reason(g)}
                 for g in members
@@ -417,9 +453,15 @@ def evaluate_bundle(
         if owned is not None:
             owned_set = set(owned)
             unowned = [v for g, v in priced if g.title not in owned_set]
-            unowned_sum = _value(unowned, tier.games_count)
-            entry["unowned_value_sum"] = _s(unowned_sum)
-            entry["unowned_discount_pct"] = _discount(tier.price, unowned_sum)
+            unowned_total = sum(1 for g in members if g.title not in owned_set)
+            u_sum, u_priced, u_label, u_basis = _tier_value(
+                unowned, unowned_total, tier.games_count
+            )
+            entry["unowned_value_sum"] = _s(u_sum)
+            entry["unowned_priced_value_sum"] = _s(u_priced)
+            entry["unowned_priced_games"] = u_label
+            entry["unowned_value_basis"] = u_basis
+            entry["unowned_discount_pct"] = _discount(tier.price, u_sum)
             entry["owned_games"] = owned
         out_tiers.append(entry)
 

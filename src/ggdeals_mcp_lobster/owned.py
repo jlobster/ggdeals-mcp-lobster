@@ -26,6 +26,7 @@ HUMBLE_KEY_LABEL = "Humble (Steam key, may be unredeemed)"
 UNRECOGNIZED_LABEL = "Steam (unrecognized entry)"
 LIST_TTL = 43200
 STALE_MAX = 604800
+RETRY_BACKOFF = 300  # seconds before a failed background load is retried
 DETAIL_WORKERS = 8
 HTTP_TIMEOUT = 10.0
 
@@ -200,6 +201,7 @@ class OwnedSource:
         self._reachable: bool | None = None
         self._error: str | None = None
         self._thread: threading.Thread | None = None
+        self._retry_at = 0.0  # no automatic reload before this clock time
 
     def __repr__(self) -> str:
         return f"OwnedSource(configured={self.configured})"
@@ -439,8 +441,9 @@ class OwnedSource:
         return True
 
     def _background(self, force: bool) -> None:
+        loaded: OwnedList | None = None
         try:
-            self.load(force)
+            loaded = self.load(force)
         except OwnedUnavailable:
             pass  # recorded in status()
         except Exception as exc:  # noqa: BLE001 - never kill the thread noisily
@@ -449,6 +452,8 @@ class OwnedSource:
         finally:
             with self._state:
                 self._loading = False
+                failed = loaded is None or loaded.stale
+                self._retry_at = self._clock() + RETRY_BACKOFF if failed else 0.0
 
     # -- reading ------------------------------------------------------------
 
@@ -456,13 +461,28 @@ class OwnedSource:
         """The last built list, aged on read: None past STALE_MAX, stale past LIST_TTL."""
         lst = self._raw_current()
         if lst is None:
+            self._refresh_if_due()
             return None
         age = self._clock() - lst.fetched_at
+        if age > LIST_TTL:
+            self._refresh_if_due()
         if age > STALE_MAX:
             return None
         if age > LIST_TTL and not lst.stale:
             return replace(lst, stale=True)  # copy; shared sets are read-only
         return lst
+
+    def _refresh_if_due(self) -> None:
+        """Start a background reload when the list is missing or past LIST_TTL.
+
+        Never blocks. After a failed load, waits RETRY_BACKOFF before retrying.
+        """
+        if not self.configured:
+            return
+        with self._state:
+            if self._clock() < self._retry_at:
+                return
+        self.start_background_load()
 
     def _raw_current(self) -> OwnedList | None:
         if not self.configured:
@@ -516,5 +536,10 @@ class OwnedSource:
                     else None
                 ),
                 age_seconds=int(self._clock() - lst.fetched_at) if lst else None,
-                error=self._error,
+                error=self._error or self._config_error(),
             )
+
+    def _config_error(self) -> str | None:
+        if self._url and not self._token.key:
+            return "PLAYNITE_BRIDGE_URL is set but no playnite_token was found"
+        return None

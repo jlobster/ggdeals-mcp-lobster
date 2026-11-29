@@ -132,6 +132,27 @@ def test_similar_rating_filter_without_ratings_excludes_and_counts(tmp_path):
     assert out["excluded_no_rating"] == 1
 
 
+def test_similar_rating_filter_runs_before_pricing(tmp_path):
+    w = similar_world(ids=())
+    hit(w, 2001, pct=95)
+    hit(w, 2002, pct=40)  # low rated: must never be priced
+    hit(w, 2003, pct=None)  # unrated: excluded and counted, never priced
+    hit(w, 2004, pct=92)
+    w.query_results[frozenset({1, 2, 3})] = [2001, 2002, 2003, 2004]
+    out = similar_deals(make_ctx(tmp_path, w), parse_game("1001"), min_review_pct=90)
+    assert sorted(sent(w)) == ["2001", "2004"]
+    assert w.records() == 2
+    assert {r["appid"] for r in out["results"]} == {2001, 2004}
+    assert out["excluded_no_rating"] == 1
+    assert out["considered"] == 2
+
+
+def test_similar_omits_owned_key_when_playnite_unconfigured(tmp_path):
+    out = similar_deals(make_ctx(tmp_path, similar_world()), parse_game("1001"))
+    assert out["results"]
+    assert all("owned" not in r for r in out["results"])
+
+
 @pytest.mark.parametrize("service", ["query", "getitems"])
 def test_similar_steam_down_is_steam_unavailable(tmp_path, service):
     w = similar_world()
@@ -207,10 +228,10 @@ def test_similar_owned_notes(tmp_path):
 
 
 @pytest.mark.parametrize("raw", ["sub:5", "bundle:7"])
-def test_similar_sub_or_bundle_seed_not_found(tmp_path, raw):
+def test_similar_sub_or_bundle_seed_is_invalid_input(tmp_path, raw):
     with pytest.raises(ToolError) as err:
         similar_deals(make_ctx(tmp_path, similar_world()), parse_game(raw))
-    assert err.value.code == "NOT_FOUND"
+    assert err.value.code == "INVALID_INPUT"
     assert "single Steam app" in err.value.message
 
 

@@ -8,6 +8,7 @@ process's spend since that read are used.
 
 import logging
 import sqlite3
+import threading
 import time
 from collections.abc import Callable
 from contextlib import closing
@@ -47,6 +48,8 @@ class QuotaLedger:
     def __init__(self, db_path: Path, clock: Callable[[], float] = time.time) -> None:
         self._path = db_path
         self._clock = clock
+        # Tools run in worker threads; every public method holds this lock.
+        self._lock = threading.RLock()
         self._seq = 0
         # Every spend row this process recorded in the last hour: (ts, n, seq).
         self._spend: list[tuple[float, int, int]] = []
@@ -88,6 +91,10 @@ class QuotaLedger:
             )
 
     def record(self, n: int) -> None:
+        with self._lock:
+            return self._record_unlocked(n)
+
+    def _record_unlocked(self, n: int) -> None:
         now = self._clock()
         self._prune_memory(now)
         self._add_local(now, n)
@@ -105,6 +112,12 @@ class QuotaLedger:
             )
 
     def observe(
+        self, limit: int | None, remaining: int | None, reset_raw: str | None
+    ) -> None:
+        with self._lock:
+            self._observe_unlocked(limit, remaining, reset_raw)
+
+    def _observe_unlocked(
         self, limit: int | None, remaining: int | None, reset_raw: str | None
     ) -> None:
         if limit is None and remaining is None and reset_raw is None:
@@ -205,6 +218,10 @@ class QuotaLedger:
         )
 
     def snapshot(self) -> QuotaSnapshot:
+        with self._lock:
+            return self._snapshot_unlocked()
+
+    def _snapshot_unlocked(self) -> QuotaSnapshot:
         now = self._clock()
         try:
             with closing(self._connect()) as conn:
@@ -219,6 +236,10 @@ class QuotaLedger:
         return self.snapshot().available
 
     def reserve(self, n: int) -> int:
+        with self._lock:
+            return self._reserve_unlocked(n)
+
+    def _reserve_unlocked(self, n: int) -> int:
         """Atomically grant min(n, available) records and count them as spent."""
         if n <= 0:
             return 0

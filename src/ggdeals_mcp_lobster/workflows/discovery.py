@@ -9,7 +9,7 @@ from typing import Any
 
 from ..context import AppContext
 from ..errors import SteamUnavailable, ToolError
-from ..gameref import GameRef
+from ..gameref import GameRef, scrub_title
 from ..models import ResultMeta
 from ..pricing import (
     DEFAULT_NEAR_PCT,
@@ -47,7 +47,7 @@ def resolve_seed(
     """
     resolved = resolve(ref, ctx.steam)
     if resolved.id_type in ("sub", "bundle"):
-        raise ToolError("NOT_FOUND", f"{tool} needs a single Steam app")
+        raise ToolError("INVALID_INPUT", f"{tool} needs a single Steam app")
     if resolved.appid is not None:
         return resolved.appid, resolved.resolved_from, ResultMeta()
     result = ctx.gg.prices("slug", [resolved.id])
@@ -78,8 +78,10 @@ def resolve_seed(
 def find_game(ctx: AppContext, title: str, limit: int = 10) -> dict[str, Any]:
     failure: SteamUnavailable | None = None
     found = []
+    # A pasted GG.deals URL must not reach a Steam request or the cache.
+    safe = scrub_title(title, [ctx.key.key or "", ctx.owned.token_value() or ""])
     try:
-        found = ctx.steam.search(title, max(limit, 0))[: max(limit, 0)]
+        found = ctx.steam.search(safe, max(limit, 0))[: max(limit, 0)]
     except SteamUnavailable as exc:
         failure = exc
     if failure is not None:
@@ -234,10 +236,24 @@ def similar_deals(
         return len(wanted & set(item.tagids)) if item else 0
 
     ranked = sorted(candidates, key=lambda a: -shared(a))  # stable: merge order
-    to_price, beyond = ranked[:cap], ranked[cap:]
+
+    # Rating floors use the Steam data already fetched, so a candidate that
+    # would be dropped never spends a GG.deals record.
+    eligible: list[int] = []
+    no_rating = 0
+    for appid in ranked:
+        passed = _passes_ratings(
+            ratings_for(ctx, appid, "app", store, with_metacritic=False),
+            min_review_pct,
+            min_reviews,
+        )
+        if passed is None:
+            no_rating += 1
+        elif passed:
+            eligible.append(appid)
+    to_price, beyond = eligible[:cap], eligible[cap:]
 
     rows: list[tuple[tuple, dict[str, Any]]] = []
-    no_rating = 0
     not_fetched = 0
     metas = [seed_meta]
     if to_price:
@@ -257,12 +273,6 @@ def similar_deals(
                 if not current or min(current) > max_price:
                     continue
             ratings = ratings_for(ctx, appid, "app", store, with_metacritic=False)
-            passed = _passes_ratings(ratings, min_review_pct, min_reviews)
-            if passed is None:
-                no_rating += 1
-                continue
-            if not passed:
-                continue
             entry = {
                 "appid": appid,
                 "title": prices.title,
@@ -272,8 +282,10 @@ def similar_deals(
                 "best": best_dict(prices),
                 "shared_tags": shared(appid),
                 "ratings": ratings,
-                "owned": owned_for(ctx, appid, prices.title),
             }
+            owned = owned_for(ctx, appid, prices.title)
+            if owned is not None:
+                entry["owned"] = owned
             order = (
                 sort_key(vs, channel),
                 -(ratings["review_pct"] if ratings["review_pct"] is not None else -1),

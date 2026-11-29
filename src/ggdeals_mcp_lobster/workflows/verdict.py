@@ -117,7 +117,7 @@ def _price_one(
 def _clean_ids(id_type: IdType, ids: list[str]) -> list[str]:
     """Validate raw lookup IDs; never echo a bad value (it may hold a key)."""
     if not ids:
-        raise ToolError("NOT_FOUND", "give at least one ID or slug")
+        raise ToolError("INVALID_INPUT", "give at least one ID or slug")
     cleaned: list[str] = []
     for index, raw in enumerate(ids, start=1):
         text = str(raw).strip()
@@ -129,7 +129,7 @@ def _clean_ids(id_type: IdType, ids: list[str]) -> list[str]:
             value = str(int(text)) if ok else ""
         if not ok:
             expected = "a GG.deals slug" if id_type == "slug" else "a numeric Steam ID"
-            raise ToolError("NOT_FOUND", f"item {index} is not {expected}")
+            raise ToolError("INVALID_INPUT", f"item {index} is not {expected}")
         cleaned.append(value)
     return cleaned
 
@@ -352,7 +352,7 @@ def price_check_list(
             "results": [entry for _, entry, _ in ranked],
             "unpriced": unpriced,
             "excluded_owned": excluded,
-            "total_best": str(total.quantize(_CENT)),
+            "total_best": str(total.quantize(_CENT)) if counted else None,
             "total_best_note": (
                 "sum of each priced game's lowest price across retail and "
                 "keyshop; games without a price are not counted "

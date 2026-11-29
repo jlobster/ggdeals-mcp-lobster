@@ -120,10 +120,10 @@ def test_edition_slug_without_appid_not_found(tmp_path):
 
 
 @pytest.mark.parametrize("raw", ["sub:5001", "bundle:61368"])
-def test_edition_sub_or_bundle_input_not_found(tmp_path, raw):
+def test_edition_sub_or_bundle_input_is_invalid_input(tmp_path, raw):
     with pytest.raises(ToolError) as err:
         edition_value(make_ctx(tmp_path, edition_world()), parse_game(raw))
-    assert err.value.code == "NOT_FOUND"
+    assert err.value.code == "INVALID_INPUT"
 
 
 @pytest.mark.parametrize("service", ["getitems", "appdetails"])
@@ -139,6 +139,15 @@ def test_edition_steam_down_names_the_service(tmp_path, service):
 def test_edition_delisted_app_is_not_found(tmp_path):
     w = edition_world()
     del w.apps[BASE]
+    with pytest.raises(ToolError) as err:
+        edition_value(make_ctx(tmp_path, w), parse_game(str(BASE)))
+    assert err.value.code == "NOT_FOUND"
+    assert "no store data" in err.value.message
+
+
+def test_edition_appdetails_success_false_is_not_found(tmp_path):
+    w = edition_world()
+    w.no_details.add(BASE)
     with pytest.raises(ToolError) as err:
         edition_value(make_ctx(tmp_path, w), parse_game(str(BASE)))
     assert err.value.code == "NOT_FOUND"

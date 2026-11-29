@@ -39,3 +39,7 @@ class SteamUnavailable(Exception):
 
     def user_message(self, feature: str) -> str:
         return f"{feature} is unavailable right now because Steam did not respond usefully."
+
+
+class SteamNoDetails(SteamUnavailable):
+    """Steam answered, but has no store details for this app (delisted or unknown)."""

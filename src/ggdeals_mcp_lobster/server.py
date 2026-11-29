@@ -17,7 +17,7 @@ from pydantic import WithJsonSchema
 
 from .context import AppContext, build_context
 from .errors import ToolError
-from .gameref import parse_game
+from .gameref import GameRef, parse_game
 from .ggdeals import IdType
 from .pricing import DEFAULT_NEAR_PCT, Channel, ChannelChoice
 from .redact import install_log_redaction, redact_text
@@ -73,6 +73,11 @@ def secrets_of(ctx: AppContext) -> list[str]:
     """The API key and Playnite token, whichever exist."""
     found = [ctx.key.key, ctx.owned.token_value()]
     return [s for s in found if s]
+
+
+def _parse(ctx: AppContext, text: str) -> GameRef:
+    """parse_game that also scrubs this install's secrets out of title text."""
+    return parse_game(text, secrets_of(ctx))
 
 
 def _run(
@@ -170,7 +175,7 @@ def create_server(ctx: AppContext) -> MCPServer:
     def deal_verdict(game: str, near_pct: Number | None = None) -> CallToolResult:
         def work() -> dict[str, Any]:
             pct = _fraction(near_pct, "near_pct")
-            return verdict.deal_verdict(ctx, parse_game(game), pct)
+            return verdict.deal_verdict(ctx, _parse(ctx, game), pct)
 
         return _run(ctx, "deal_verdict", work)
 
@@ -185,7 +190,7 @@ def create_server(ctx: AppContext) -> MCPServer:
         return _run(
             ctx,
             "bundle_check",
-            lambda: bundles.bundle_check(ctx, parse_game(game), channel),
+            lambda: bundles.bundle_check(ctx, _parse(ctx, game), channel),
         )
 
     @server.tool(
@@ -199,7 +204,7 @@ def create_server(ctx: AppContext) -> MCPServer:
     def edition_value(game: str, max_records: int = 30) -> CallToolResult:
         def work() -> dict[str, Any]:
             cap = _count(max_records, "max_records") or 0
-            return editions.edition_value(ctx, parse_game(game), cap)
+            return editions.edition_value(ctx, _parse(ctx, game), cap)
 
         return _run(ctx, "edition_value", work)
 
@@ -230,7 +235,7 @@ def create_server(ctx: AppContext) -> MCPServer:
             _count(min_reviews, "min_reviews")
             return discovery.similar_deals(
                 ctx,
-                parse_game(game),
+                _parse(ctx, game),
                 channel,
                 pct,
                 min_review_pct,
@@ -246,21 +251,21 @@ def create_server(ctx: AppContext) -> MCPServer:
     @server.tool(
         description=(
             "Value an active bundle: per tier, the sum of its games' best "
-            "current prices vs the tier price. Pick the bundle by title or by a "
-            "page_token from an earlier result."
+            "current prices vs the tier price. Pick the bundle by title; "
+            "bundles_ending_soon lists titles. A tier with any unpriced game "
+            "has no full value or discount, only the priced part."
         ),
         annotations=READ_ONLINE,
     )
     def evaluate_bundle(
         title: str | None = None,
-        page_token: str | None = None,
         max_records: int = 60,
     ) -> CallToolResult:
         def work() -> dict[str, Any]:
             if title is not None and not title.strip():
                 raise _invalid("title must not be empty")
             cap = _count(max_records, "max_records") or 0
-            return bundles.evaluate_bundle(ctx, title, page_token, cap)
+            return bundles.evaluate_bundle(ctx, title, cap)
 
         return _run(ctx, "evaluate_bundle", work)
 
@@ -294,7 +299,7 @@ def create_server(ctx: AppContext) -> MCPServer:
     ) -> CallToolResult:
         def work() -> dict[str, Any]:
             pct = _fraction(near_pct, "near_pct")
-            refs = [parse_game(g) for g in games]
+            refs = [_parse(ctx, g) for g in games]
             return verdict.price_check_list(ctx, refs, channel, pct, exclude_owned)
 
         return _run(ctx, "price_check_list", work)
@@ -309,7 +314,7 @@ def create_server(ctx: AppContext) -> MCPServer:
     def is_good_price(game: str, price: Number, channel: Channel) -> CallToolResult:
         def work() -> dict[str, Any]:
             amount = _required_decimal(price, "price")
-            return verdict.is_good_price(ctx, parse_game(game), amount, channel)
+            return verdict.is_good_price(ctx, _parse(ctx, game), amount, channel)
 
         return _run(ctx, "is_good_price", work)
 

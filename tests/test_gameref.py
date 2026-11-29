@@ -83,10 +83,10 @@ def test_parse_game_table(raw, kind, value):
 
 
 @pytest.mark.parametrize("raw", ["", "   "])
-def test_parse_game_empty_is_not_found(raw):
+def test_parse_game_empty_is_invalid_input(raw):
     with pytest.raises(ToolError) as exc:
         parse_game(raw)
-    assert exc.value.code == "NOT_FOUND"
+    assert exc.value.code == "INVALID_INPUT"
     assert "give a game" in exc.value.message
 
 

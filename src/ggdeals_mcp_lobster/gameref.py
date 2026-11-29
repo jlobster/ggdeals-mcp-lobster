@@ -1,6 +1,7 @@
 """Parse the single free-form "game" string every tool accepts."""
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -39,16 +40,23 @@ _ID = re.compile(r"[0-9]{1,10}")
 _SLUG = re.compile(r"[a-z0-9-]+")
 
 
-def _title(text: str) -> GameRef:
-    # Title text may be a pasted API URL; never keep its secret query value.
+def scrub_title(text: str, secrets: Sequence[str] = ()) -> str:
+    """Title text may be a pasted API URL or hold a secret; keep neither."""
     safe = redact_url(text)
+    for secret in sorted((s for s in secrets if s), key=len, reverse=True):
+        safe = safe.replace(secret, "[redacted]")
+    return safe
+
+
+def _title(text: str, secrets: Sequence[str] = ()) -> GameRef:
+    safe = scrub_title(text, secrets)
     return GameRef("title", safe, safe)
 
 
-def parse_game(raw: str) -> GameRef:
+def parse_game(raw: str, secrets: Sequence[str] = ()) -> GameRef:
     text = raw.strip()
     if not text:
-        raise ToolError("NOT_FOUND", _EMPTY)
+        raise ToolError("INVALID_INPUT", _EMPTY)
     if _ID.fullmatch(text):
         return GameRef("app", str(int(text)), text)
     prefixed = _PREFIXED.fullmatch(text)
@@ -60,7 +68,7 @@ def parse_game(raw: str) -> GameRef:
                 return GameRef("slug", value.lower(), text)
         elif _ID.fullmatch(value):
             return GameRef(kind, str(int(value)), text)  # type: ignore[arg-type]
-        return _title(text)
+        return _title(text, secrets)
     url = _URL.fullmatch(text)
     if url:
         host = url.group(1).lower()
@@ -77,4 +85,4 @@ def parse_game(raw: str) -> GameRef:
                     str(int(steam.group(2))),
                     text,
                 )
-    return _title(text)
+    return _title(text, secrets)

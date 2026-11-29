@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any
 
 from ..context import AppContext
-from ..errors import SteamUnavailable, ToolError
+from ..errors import SteamNoDetails, SteamUnavailable, ToolError
 from ..gameref import GameRef
 from ..ggdeals import IdType
 from ..models import GamePrices, ResultMeta
@@ -70,6 +70,7 @@ def edition_value(
     appid, how, seed_meta = resolve_seed(ctx, ref, "edition_value")
 
     failure: SteamUnavailable | None = None
+    no_details = False
     item = None
     try:
         item = ctx.steam.items([appid]).get(appid)
@@ -92,8 +93,12 @@ def edition_value(
             )
             names = {a: s.name for a, s in ctx.steam.items(content_ids).items()}
             dlc = ctx.steam.appdetails(appid).dlc
+        except SteamNoDetails:
+            no_details = True  # Steam answered: delisted or unknown, not an outage
         except SteamUnavailable as exc:
             failure = exc
+    if no_details:
+        raise ToolError("NOT_FOUND", "Steam has no store data for this game")
     if failure is not None:
         raise ToolError(
             "STEAM_UNAVAILABLE",

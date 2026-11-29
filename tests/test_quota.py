@@ -226,3 +226,24 @@ def test_reserve_db_down_grants_from_fallback(tmp_path: Path, monkeypatch) -> No
     assert ledger.reserve(80) == 80
     assert ledger.reserve(80) == 20
     assert ledger.reserve(1) == 0
+
+
+def test_concurrent_reserve_never_overspends(tmp_path: Path) -> None:
+    import threading
+
+    ledger = QuotaLedger(tmp_path / "q.sqlite3", clock=FakeClock())
+    granted: list[int] = []
+
+    def worker() -> None:
+        for _ in range(10):
+            granted.append(ledger.reserve(3))
+            ledger.record(0)
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert sum(granted) == MINUTE_LIMIT
+    assert ledger._seq == len([g for g in granted if g > 0]) + 80
+    assert ledger.available() == 0

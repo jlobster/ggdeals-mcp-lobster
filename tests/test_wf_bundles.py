@@ -260,6 +260,20 @@ def test_bundle_check_crosscheck_quota_short_is_end_unknown(tmp_path, mode):
     assert out["active"][0]["cheapest_tier_price"] == "2.00"
 
 
+@pytest.mark.parametrize("status", [500, 401])
+def test_bundle_check_crosscheck_failure_degrades_to_end_unknown(tmp_path, status):
+    world = World()
+    world.game_bundles["1001"]["bundles"] = [undated("Gone")]
+    world.active = [undated("Gone")]
+    world.active_status = status
+    out = bundle_check(make_ctx(tmp_path, world), parse_game("1001"), now=NOW)
+    assert out["active"][0]["end_status"] == "end_unknown"
+    assert out["active"][0]["cheapest_tier_price"] == "2.00"
+    assert out["meta"]["quota_limited"] is False
+    assert out["meta"]["cross_check_failed"] is True
+    json.dumps(out)
+
+
 def test_bundle_check_owned_in_tier(tmp_path):
     world = World()
     ctx = make_ctx(tmp_path, world, FakeOwned({"Tiny Game"}))
@@ -342,7 +356,13 @@ def test_evaluate_bundle_value_and_discount(tmp_path):
     assert t0["discount_pct"] == "77.3"
     assert t0["game_count"] == 2 and t0["unpriced_games"] == []
     assert t1["game_count"] == 4
-    assert t1["value_sum"] == "40.00"
+    # One game is unpriced: no full sum, no discount, only the priced part.
+    assert t1["value_sum"] is None and t1["discount_pct"] is None
+    assert t1["priced_value_sum"] == "40.00"
+    assert t1["priced_games"] == "3 of 4"
+    assert t1["value_basis"] == "partial: 1 of 4 games unpriced"
+    assert t0["priced_value_sum"] == "22.00" and t0["priced_games"] == "2 of 2"
+    assert t0["value_basis"] == "all games"
     assert [u["title"] for u in t1["unpriced_games"]] == ["Mystery"]
     assert "unowned_value_sum" not in t0 and "owned_games" not in t0
     assert out["meta"]["records_spent"] == 5  # 1 page + 4 slugs
@@ -356,7 +376,10 @@ def test_evaluate_bundle_respects_max_records(tmp_path):
         make_ctx(tmp_path, world), "Value Pack", max_records=2, now=NOW
     )
     t1 = out["tiers"][1]
-    assert t1["value_sum"] == "22.00"
+    assert t1["value_sum"] is None and t1["discount_pct"] is None
+    assert t1["priced_value_sum"] == "22.00"
+    assert t1["priced_games"] == "2 of 4"
+    assert "unpriced" in t1["value_basis"]
     reasons = {u["title"]: u["reason"] for u in t1["unpriced_games"]}
     assert reasons["Sample Racer"] == "beyond max_records"
     assert out["meta"]["records_spent"] == 3  # 1 page + 2 games
@@ -364,6 +387,8 @@ def test_evaluate_bundle_respects_max_records(tmp_path):
         make_ctx(tmp_path / "z", world), "Value Pack", max_records=0, now=NOW
     )
     assert out0["tiers"][0]["value_sum"] is None
+    assert out0["tiers"][0]["priced_value_sum"] is None
+    assert out0["tiers"][0]["priced_games"] == "0 of 2"
     assert out0["tiers"][0]["discount_pct"] is None
 
 
@@ -379,6 +404,20 @@ def test_evaluate_bundle_ambiguous_title_lists_candidates(tmp_path):
     assert "Twin Pack" in exc.value.message and "Twin Plus" in exc.value.message
 
 
+def test_evaluate_bundle_without_title_is_invalid_input(tmp_path):
+    with pytest.raises(ToolError) as exc:
+        evaluate_bundle(make_ctx(tmp_path, World()), None, now=NOW)
+    assert exc.value.code == "INVALID_INPUT"
+    assert "token" not in exc.value.message
+
+
+def test_evaluate_bundle_not_found_points_to_ending_soon(tmp_path):
+    with pytest.raises(ToolError) as exc:
+        evaluate_bundle(make_ctx(tmp_path, World()), "Nope", now=NOW)
+    assert "bundles_ending_soon" in exc.value.message
+    assert "token" not in exc.value.message
+
+
 def test_evaluate_bundle_no_match_is_not_found(tmp_path):
     world = World()
     with pytest.raises(ToolError) as exc:
@@ -392,11 +431,30 @@ def test_evaluate_bundle_never_returns_pagination_url(tmp_path):
     ctx = make_ctx(tmp_path, world)
     out = evaluate_bundle(ctx, "Active Three", now=NOW)
     assert KEY not in json.dumps(out)
-    token = ctx.gg.active_page()[0].next_token
-    paged = evaluate_bundle(ctx, page_token=token, now=NOW)
-    text = json.dumps(paged)
-    assert KEY not in text and "cursor" not in text
-    assert paged["bundle"]["title"] == "Active Three"
+    text = json.dumps(out)
+    assert "cursor" not in text
+    assert out["bundle"]["title"] == "Active Three"
+
+
+def test_evaluate_bundle_unowned_partial_when_a_game_is_unpriced(tmp_path):
+    world = World()
+    world.active = [
+        bundle(
+            "Trio",
+            "2026-12-05 10:00:00",
+            [tier("9.00", [TINY, QUEST, game("Mystery", "no-price")])],
+        )
+    ]
+    world.prices["by-slug"]["example-quest"] = gp(
+        "Example Quest", "example-quest", "10.00", None
+    )
+    ctx = make_ctx(tmp_path, world, FakeOwned({"Tiny Game"}))
+    [t] = evaluate_bundle(ctx, "Trio", now=NOW)["tiers"]
+    assert t["value_sum"] is None
+    assert t["unowned_value_sum"] is None and t["unowned_discount_pct"] is None
+    assert t["unowned_priced_value_sum"] == "10.00"
+    assert t["unowned_priced_games"] == "1 of 2"
+    assert t["unowned_value_basis"] == "partial: 1 of 2 games unpriced"
 
 
 def test_evaluate_bundle_unowned_value(tmp_path):
@@ -444,8 +502,10 @@ def test_evaluate_byo_tier_with_fewer_priced_than_picks(tmp_path):
     world = World()
     byo_world(world, ["10.00", "8.00", None])
     [t] = evaluate_bundle(make_ctx(tmp_path, world), "Pick Pack", now=NOW)["tiers"]
-    assert t["value_sum"] == "18.00"
-    assert t["value_basis"] == "top 2 of 3 picks (only 2 priced)"
+    assert t["value_sum"] is None and t["discount_pct"] is None
+    assert t["priced_value_sum"] == "18.00"
+    assert t["priced_games"] == "2 of 3"
+    assert t["value_basis"] == "partial: only 2 of 3 picks priced"
     assert [u["title"] for u in t["unpriced_games"]] == ["Pick 2"]
 
 

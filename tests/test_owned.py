@@ -458,3 +458,50 @@ def test_unexpected_error_is_recorded_without_its_text(tmp_path):
     st = src.status()
     assert st.loading is False and st.reachable is None
     assert st.error == "unexpected error while loading (KeyError)"
+
+
+def test_stale_list_triggers_one_background_load(tmp_path):
+    src, bridge, _, clock = make(tmp_path)
+    src.load()
+    loads = len(bridge.list_requests)
+    assert src.current().stale is False
+    assert len(bridge.list_requests) == loads  # fresh: no reload
+    clock.now += 13 * 3600
+    assert src.current().stale is True  # served at once, never blocks
+    src._thread.join(10)
+    assert len(bridge.list_requests) > loads
+    after = len(bridge.list_requests)
+    assert src.current().stale is False  # the reload published a fresh list
+    assert len(bridge.list_requests) == after
+
+
+def test_missing_list_is_loaded_in_background_and_failure_backs_off(tmp_path):
+    src, bridge, _, clock = make(tmp_path)
+    bridge.fail = httpx2.ConnectError("down")
+    assert src.current() is None  # triggers a background load
+    src._thread.join(10)
+    first = len(bridge.list_requests)
+    assert first == 1
+    assert src.current() is None
+    clock.now += 299
+    assert src.current() is None
+    assert len(bridge.list_requests) == first  # inside the backoff window
+    bridge.fail = None
+    clock.now += 2  # 301 s after the failure
+    assert src.current() is None  # this call starts the retry
+    src._thread.join(10)
+    assert len(bridge.list_requests) > first
+    assert src.flags(620, None).owned_on_steam
+
+
+def test_failed_refresh_of_stale_list_backs_off(tmp_path):
+    src, bridge, _, clock = make(tmp_path)
+    src.load()
+    clock.now += 13 * 3600
+    bridge.fail = httpx2.ConnectError("down")
+    assert src.current().stale is True
+    src._thread.join(10)
+    seen = len(bridge.list_requests)
+    clock.now += 60
+    assert src.current().stale is True
+    assert len(bridge.list_requests) == seen
