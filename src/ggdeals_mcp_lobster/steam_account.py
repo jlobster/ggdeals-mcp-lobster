@@ -244,11 +244,7 @@ class SteamAccount:
                 "MISSING_STEAM_ID",
             )
         if self._profile is None:
-            raise _Failure(
-                f"{STEAM_ID_ENV} is not a SteamID64, a steamcommunity.com profile "
-                "URL or a custom URL name",
-                "INVALID_INPUT",
-            )
+            raise _Failure(self._invalid_profile_message(), "INVALID_INPUT")
         with self._lock:
             if self._steamid is not None:
                 return self._steamid
@@ -256,6 +252,19 @@ class SteamAccount:
         with self._lock:
             self._steamid = steamid
         return steamid
+
+    def _invalid_profile_message(self) -> str:
+        msg = (
+            f"{STEAM_ID_ENV} is not a SteamID64, a steamcommunity.com profile "
+            "URL or a custom URL name"
+        )
+        if "/profiles/" in (self._profile_raw or ""):
+            msg += (
+                ". A /profiles/ URL must end in your 17-digit SteamID64; for a "
+                "custom URL name use https://steamcommunity.com/id/<name>/ or "
+                "just the name"
+            )
+        return msg
 
     def steamid(self) -> str:
         """The SteamID64, resolving a vanity name once; raises ToolError."""
@@ -476,7 +485,7 @@ class SteamAccount:
                 "error": self._error,
             }
         if self.profile_configured and self._profile is None:
-            out["error"] = f"{STEAM_ID_ENV} is not a SteamID64, profile URL or name"
+            out["error"] = self._invalid_profile_message()
         if self.profile_configured and not self.key_configured:
             out["note"] = (
                 "wishlist works without a key; owned games need a Steam Web API "

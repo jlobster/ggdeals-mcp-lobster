@@ -149,6 +149,16 @@ def test_missing_and_invalid_profile(tmp_path):
     with pytest.raises(ToolError) as err:
         account(tmp_path, fake, profile="https://example.com/x").wishlist()
     assert err.value.code == "INVALID_INPUT"
+    assert "/profiles/" not in err.value.message
+    # A custom name inside a /profiles/ URL gets a hint, in the error and status.
+    named = account(
+        tmp_path, fake, profile="https://steamcommunity.com/profiles/somename/"
+    )
+    with pytest.raises(ToolError) as err:
+        named.wishlist()
+    assert err.value.code == "INVALID_INPUT"
+    assert "steamcommunity.com/id/<name>/" in err.value.message
+    assert "17-digit SteamID64" in named.status()["error"]
     assert fake.requests == []
 
 
