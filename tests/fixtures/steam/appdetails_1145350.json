@@ -1,0 +1,15 @@
+{
+  "1145350": {
+    "success": true,
+    "data": {
+      "steam_appid": 1145350,
+      "name": "Hades II",
+      "dlc": [
+        2950840
+      ],
+      "metacritic": {
+        "score": 94
+      }
+    }
+  }
+}

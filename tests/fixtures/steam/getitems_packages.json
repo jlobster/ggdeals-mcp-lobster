@@ -1,0 +1,92 @@
+{
+  "response": {
+    "store_items": [
+      {
+        "item_type": 1,
+        "id": 390036,
+        "name": "Hades II",
+        "appid": 1145350,
+        "type": 0,
+        "included_appids": [
+          1145350
+        ],
+        "best_purchase_option": {
+          "packageid": 390036,
+          "purchase_option_name": "Hades II",
+          "final_price_in_cents": "2099",
+          "original_price_in_cents": "2999",
+          "formatted_final_price": "$20.99",
+          "formatted_original_price": "$29.99",
+          "discount_pct": 30,
+          "active_discounts": [
+            {
+              "discount_amount": "900",
+              "discount_description": "#discount_desc_preset_special",
+              "discount_end_date": 1796148000
+            }
+          ],
+          "user_can_purchase_as_gift": true,
+          "hide_discount_pct_for_compliance": false,
+          "included_game_count": 1,
+          "must_purchase_as_set": false,
+          "package_group": "default",
+          "price_cannot_be_displayed_as_discount": false
+        }
+      },
+      {
+        "item_type": 2,
+        "id": 61368,
+        "name": "Hades + Hades II",
+        "appid": null,
+        "type": 0,
+        "included_appids": [
+          1145350,
+          1145360,
+          1206340,
+          2950840
+        ],
+        "best_purchase_option": {
+          "bundleid": 61368,
+          "purchase_option_name": "Hades + Hades II",
+          "final_price_in_cents": "3304",
+          "original_price_in_cents": "6746",
+          "formatted_final_price": "$33.04",
+          "formatted_original_price": "$67.46",
+          "discount_pct": 51,
+          "bundle_discount_pct": 10,
+          "price_before_bundle_discount": "7496",
+          "formatted_price_before_bundle_discount": "$74.96",
+          "active_discounts": [
+            {
+              "discount_amount": "1875",
+              "discount_description": "#discount_desc_preset_special",
+              "discount_end_date": 1796148000
+            },
+            {
+              "discount_amount": "900",
+              "discount_description": "#discount_desc_preset_special",
+              "discount_end_date": 1796148000
+            },
+            {
+              "discount_amount": "750",
+              "discount_description": "#discount_desc_preset_special",
+              "discount_end_date": 1796148000
+            },
+            {
+              "discount_amount": "300",
+              "discount_description": "#discount_desc_preset_special",
+              "discount_end_date": 1796148000
+            }
+          ],
+          "user_can_purchase_as_gift": true,
+          "hide_discount_pct_for_compliance": false,
+          "included_game_count": 2,
+          "must_purchase_as_set": false,
+          "package_group": "default",
+          "price_cannot_be_displayed_as_discount": false,
+          "combined_discount_pct": 56
+        }
+      }
+    ]
+  }
+}

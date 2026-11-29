@@ -37,7 +37,7 @@
 
 **Quota**
 - Limits are 100 records/min and 1000 records/hour, one record per ID or slug, and one per `bundles/active/` page.
-- Never send a request whose record count exceeds `QuotaLedger.available()`.
+- Never send a request whose record count exceeds what `QuotaLedger.reserve(n)` granted (an atomic check-and-claim across processes; ruling 2026-11-28 in Task 4's review).
 
 **Key lookup order:** keyring (`service="ggdeals-mcp-lobster"`, `username="api_key"`), then the `GGDEALS_API_KEY` environment variable, then a `.env` in `platformdirs.user_config_dir("ggdeals-mcp-lobster", appauthor=False)`, then `./.env`. Rules:
 - Read `.env` files with `dotenv_values` and never modify `os.environ`.
@@ -49,7 +49,7 @@
 - Cache lifetimes: GG.deals prices 3600 s; GG.deals bundles by ID or slug 21600 s; active-bundle pages 1800 s; Steam details 86400 s; Steam search and query 3600 s; Playnite owned list 43200 s (a stale copy up to 604800 s old is used when Playnite is unreachable).
 
 **Playnite (optional)**
-- Off unless `PLAYNITE_BRIDGE_URL` is set (env, then the two `.env` files). No default URL.
+- Off unless `PLAYNITE_BRIDGE_URL` is set (env, then the user-config `.env` only; never `./.env`, so an untrusted working directory cannot redirect the token). No default URL.
 - Token lookup mirrors the key: keyring (`service="ggdeals-mcp-lobster"`, `username="playnite_token"`), then `PLAYNITE_BRIDGE_TOKEN`, then the two `.env` files.
 - The token is a secret exactly like the API key: never in a result, exception, log line or the cache file. It travels only in the `Authorization: Bearer` header.
 - Owned flags always say "per Playnite". `exclude_owned` drops only `owned_on_steam`; `family_shared` and `owned_elsewhere` are flagged, never dropped. Only SteamLibrary entries (plugin `cb91dfc9-b977-43bf-8e70-55f46e410fab`) with source `Steam` are owned on Steam.
@@ -69,7 +69,7 @@
 - **Never push and never open a PR.** `origin` (`git@github.com:jlobster/ggdeals-mcp-lobster.git`) is configured, but the user said not to push yet.
 - Commit per task on the feature branch only.
 
-**Error codes:** `MISSING_API_KEY`, `AUTH_ERROR`, `RATE_LIMITED`, `QUOTA_INSUFFICIENT`, `NOT_FOUND`, `UPSTREAM_ERROR`, `STEAM_UNAVAILABLE`.
+**Error codes:** `MISSING_API_KEY`, `AUTH_ERROR`, `RATE_LIMITED`, `QUOTA_INSUFFICIENT`, `NOT_FOUND`, `UPSTREAM_ERROR`, `STEAM_UNAVAILABLE`, `INVALID_INPUT` (added in Task 14 for tool-boundary validation).
 
 **Metadata:** every tool result carries a `meta` object with `records_spent`, `records_from_cache`, `quota_remaining`, `region`, `quota_limited` and `reset_at`.
 
@@ -203,7 +203,7 @@ def test_steam_unavailable_message_names_feature_not_url():
   - `find_secret(username: str, env_var: str, *, environ: Mapping[str, str] | None = None, config_dir: Path | None = None, cwd: Path | None = None, keyring_get: Callable[[str, str], str | None] | None = None) -> KeyLookup`: the shared lookup (keyring → env var → user-config `.env` → `./.env`).
   - `find_api_key(**kw) -> KeyLookup` = `find_secret("api_key", "GGDEALS_API_KEY", **kw)`.
   - `find_playnite_token(**kw) -> KeyLookup` = `find_secret("playnite_token", "PLAYNITE_BRIDGE_TOKEN", **kw)`.
-  - `find_setting(env_var: str, *, environ=None, config_dir=None, cwd=None) -> str | None`: env var, then the two `.env` files; no keyring. Used for `PLAYNITE_BRIDGE_URL`.
+  - `find_setting(env_var: str, *, environ=None, config_dir=None) -> str | None`: env var, then the user-config `.env` only; never `./.env`; no keyring. Used for `PLAYNITE_BRIDGE_URL`.
   - Constants `SERVICE = "ggdeals-mcp-lobster"`, `USERNAME = "api_key"`, `ENV_VAR = "GGDEALS_API_KEY"`, `PLAYNITE_USERNAME = "playnite_token"`, `PLAYNITE_TOKEN_ENV = "PLAYNITE_BRIDGE_TOKEN"`, `PLAYNITE_URL_ENV = "PLAYNITE_BRIDGE_URL"`.
 
 - [ ] **Step 1: Failing tests.** Each test injects `keyring_get`, `environ`, `config_dir=tmp/a` and `cwd=tmp/b`:
@@ -344,7 +344,7 @@ def test_steam_unavailable_message_names_feature_not_url():
   - An unknown or expired token raises `ToolError("NOT_FOUND", "page token expired; start from the first page")`.
 - Behaviour:
   1. Normalise IDs to `str`, deduplicate them in order, and serve them from the cache where possible.
-  2. Take `available()` and fetch only that many of the misses, in batches of up to 100, recording each batch's count with `quota.record` before sending it. Anything left over goes in `unfetched`, and `meta.quota_limited = True`.
+  2. Before each batch, call `granted = quota.reserve(len(batch_ids))` and send only the first `granted` IDs, in batches of up to 100 (`reserve` claims the records atomically, so there is no separate `record` call). Anything left over goes in `unfetched`, and `meta.quota_limited = True`.
   3. After every response, call `quota.observe` with the three headers.
   4. A 429 records the reset time and raises `ToolError("RATE_LIMITED", …, reset_at)`. A 401 or 403 raises `AUTH_ERROR`. Any other non-2xx, or a transport error, raises `UPSTREAM_ERROR`. Every message passes through `redact_text(…, api_key)`.
   5. Cache each item, `None` included, under `("ggdeals", "prices" | "bundles", "us", id)`.
@@ -629,7 +629,8 @@ The Bridge's shape was checked against a live library on 2026-11-28; the spec's 
     - `cheaper_than_contents` is `None` if any content is unpriced.
     - If any Steam call fails, raise `STEAM_UNAVAILABLE` naming the service.
   - `similar_deals(ctx, ref, channel: ChannelChoice = "either", near_pct=DEFAULT_NEAR_PCT, min_review_pct: int | None = None, min_reviews: int | None = None, max_price: Decimal | None = None, limit: int = 10, max_records: int = 50, exclude_owned: bool = True) -> dict` returns `{seed, tags_used, results: [{appid, title, url, qualifying_channels, channels, best, ratings, owned}], considered, excluded_no_rating, excluded_owned_count, meta}`.
-    - Use the seed's top 5 tagids, query `count = max_records + 1`, drop the seed itself and (with `exclude_owned` and Playnite configured) every `owned_on_steam` appid **before pricing**, then price at most `max_records` app IDs.
+    - Tag query (ruling 2026-11-28, Task 7 review): `query_discounted` requires ALL given tags (Steam ANDs separate tag groups). Query with the seed's top 3 tagids; if that returns fewer than `max_records + 1` candidates, re-query with the top 2, then the top 1, merging results in that order (no duplicates). Report `tags_used` as the tag set of the last query that ran. Rank candidates first by how many of the seed's top 5 tags they share (from `items` tagids), then by the sort below. Steam queries spend no GG.deals records.
+    - Query `count = max_records + 1` per query, drop the seed itself and (with `exclude_owned` and Playnite configured) every `owned_on_steam` appid **before pricing**, then price at most `max_records` app IDs.
     - A `sub`/`bundle` seed raises `NOT_FOUND` ("similar_deals needs a single Steam app").
     - Filter by `qualifying_channels(…, channel)` being non-empty, `max_price` against the best qualifying channel's current price, and the ratings floors.
     - Sort by `sort_key`, then `review_pct` descending.
@@ -646,6 +647,7 @@ The Bridge's shape was checked against a live library on 2026-11-28; the spec's 
   - `test_similar_excludes_seed_and_caps_records`
   - `test_similar_rating_filter_without_ratings_excludes_and_counts`
   - `test_similar_steam_down_is_steam_unavailable`
+  - `test_similar_relaxes_tags_visibly`: 3-tag query returns 2 candidates, 2-tag query returns more; `tags_used` shows 2 tags; candidates sharing more seed tags rank first.
   - `test_similar_excludes_owned_before_pricing`: owned candidates never appear in the `ids=` sent to GG.deals, and `excluded_owned_count` counts them.
 - [ ] **Step 2: Run** `uv run pytest tests/test_wf_discovery.py tests/test_wf_editions.py -v`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
