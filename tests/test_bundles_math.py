@@ -110,6 +110,9 @@ def test_slug_from_url_game_only():
     assert slug_from_url("https://gg.deals/game/half-life/") == "half-life"
     assert slug_from_url("https://gg.deals/game/half-life") == "half-life"
     assert slug_from_url("https://gg.deals/pack/some-pack/") is None
+    assert slug_from_url("https://gg.deals/game/Half-Life/") == "half-life"
+    assert slug_from_url("https://gg.deals/game/half,life/") is None
+    assert slug_from_url("https://gg.deals/game/half_life/") is None
     assert slug_from_url("https://gg.deals/steam/app/10/") is None
     assert slug_from_url("https://example.com/game/x/") is None
     assert slug_from_url("https://gg.deals/game/a/b/") is None

@@ -12,6 +12,7 @@ from .models import Bundle, BundleTier, BundleTierGame
 BundleStatus = Literal["active", "upcoming", "ended"]
 
 _CENT = Decimal("0.01")
+_SLUG = re.compile(r"[a-z0-9-]+")
 _GAME_URL = re.compile(r"https://gg\.deals/game/([^/?#]+)/?")
 
 
@@ -69,4 +70,7 @@ def cheapest_tier_with(b: Bundle, game_url: str) -> int | None:
 
 def slug_from_url(url: str) -> str | None:
     m = _GAME_URL.fullmatch(url)
-    return m.group(1) if m else None
+    if m is None:
+        return None
+    slug = m.group(1).lower()
+    return slug if _SLUG.fullmatch(slug) else None

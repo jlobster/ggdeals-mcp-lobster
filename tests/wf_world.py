@@ -53,6 +53,7 @@ class World:
         # list of (tag-set, ids) tried in order; first whose tag-set equals wins
         self.query_results: dict[frozenset[int], list[int]] = {}
         self.down: set[str] = set()
+        self.no_details: set[int] = set()  # appdetails says success: false
         self.gg_requests: list[httpx2.Request] = []
         self.steam_requests: list[httpx2.Request] = []
         self.queries: list[list[int]] = []
@@ -122,6 +123,8 @@ class World:
             )
         if "appdetails" in url:
             appid = int(request.url.params["appids"])
+            if appid in self.no_details:
+                return httpx2.Response(200, json={str(appid): {"success": False}})
             return httpx2.Response(
                 200,
                 json={

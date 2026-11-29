@@ -362,3 +362,79 @@ async def test_null_price_is_invalid_input_and_sends_nothing(tmp_path):
     assert result.is_error is True
     assert body(result)["code"] == "INVALID_INPUT"
     assert w.gg_requests == [] and w.steam_requests == []
+
+
+def _cache_bytes(ctx) -> bytes:
+    data = b""
+    for suffix in ("", "-wal", "-shm"):
+        part = ctx.cache.path.with_name(ctx.cache.path.name + suffix)
+        if part.exists():
+            data += part.read_bytes()
+    return data.lower()
+
+
+async def test_find_game_url_with_key_never_reaches_steam_or_cache(tmp_path):
+    w = world()
+    ctx = playnite_ctx(tmp_path, w)
+    pasted = "https://api.gg.deals/v1/prices/by-steam-app-id/?ids=620&key=FAKEKEY"
+    for title in (pasted, f"portal FAKEKEY {TOKEN}"):
+        result = await call(create_server(ctx), "find_game", title=title)
+        assert result.is_error is not True
+    assert w.steam_requests
+    for request in w.steam_requests:
+        text = str(request.url)
+        assert "FAKEKEY" not in text and TOKEN not in text
+    cached = _cache_bytes(ctx)
+    assert b"fakekey" not in cached and TOKEN.lower().encode() not in cached
+    assert "FAKEKEY" not in json.dumps(body(result))
+
+
+async def test_title_secret_is_scrubbed_in_game_tools_too(tmp_path):
+    w = world()
+    ctx = make_ctx(tmp_path, w)
+    result = await call(create_server(ctx), "deal_verdict", game="portal FAKEKEY")
+    assert w.steam_requests
+    assert all("FAKEKEY" not in str(r.url) for r in w.steam_requests)
+    assert b"fakekey" not in _cache_bytes(ctx)
+    assert "FAKEKEY" not in json.dumps(body(result))
+
+
+async def test_evaluate_bundle_has_no_page_token_and_title_is_required(tmp_path):
+    server = create_server(make_ctx(tmp_path, world()))
+    async with Client(server) as client:
+        tool = next(
+            t for t in (await client.list_tools()).tools if t.name == "evaluate_bundle"
+        )
+        assert "page_token" not in tool.input_schema["properties"]
+        assert "token" not in (tool.description or "")
+        result = await client.call_tool("evaluate_bundle", {})
+    assert result.is_error is True
+    assert body(result)["code"] == "INVALID_INPUT"
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("deal_verdict", {"game": "  "}),
+        ("lookup_prices", {"id_type": "app", "ids": []}),
+        ("lookup_prices", {"id_type": "app", "ids": ["x1"]}),
+        ("edition_value", {"game": "sub:5"}),
+        ("similar_deals", {"game": "bundle:7"}),
+    ],
+)
+async def test_input_errors_are_invalid_input_not_not_found(tmp_path, tool, args):
+    result = await call(create_server(make_ctx(tmp_path, world())), tool, **args)
+    assert result.is_error is True
+    assert body(result)["code"] == "INVALID_INPUT"
+
+
+async def test_status_explains_url_without_token(tmp_path):
+    ctx = make_ctx(tmp_path, world())
+    ctx.owned = OwnedSource(
+        "http://bridge.invalid", KeyLookup(None, None, tmp_path / ".env"), ctx.cache
+    )
+    out = body(await call(create_server(ctx), "status"))
+    assert out["playnite"]["configured"] is False
+    assert out["playnite"]["error"] == (
+        "PLAYNITE_BRIDGE_URL is set but no playnite_token was found"
+    )

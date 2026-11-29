@@ -76,3 +76,28 @@ def test_context_with_playnite_settings_is_configured(tmp_path, monkeypatch):
     ctx = build_context()
     assert ctx.owned.configured is True
     assert "tok-123" not in repr(ctx) and "pn.test" not in repr(ctx)
+
+
+def test_gg_is_built_once_under_concurrent_first_use(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    built = []
+    real = context.GGDealsClient
+
+    def slow(*args, **kwargs):
+        time.sleep(0.05)  # widen the race window
+        client = real(*args, **kwargs)
+        built.append(client)
+        return client
+
+    monkeypatch.setattr(context, "GGDealsClient", slow)
+    ctx = make(tmp_path, "sekrit-key-123")
+    seen = []
+    threads = [threading.Thread(target=lambda: seen.append(ctx.gg)) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert len(built) == 1
+    assert len({id(c) for c in seen}) == 1 and len(seen) == 8

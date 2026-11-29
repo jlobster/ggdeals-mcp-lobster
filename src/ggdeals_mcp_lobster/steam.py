@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from . import __version__
 from .cache import Cache
-from .errors import SteamService, SteamUnavailable
+from .errors import SteamNoDetails, SteamService, SteamUnavailable
 
 _SOURCE = "steam"
 _REGION = "us"
@@ -509,7 +509,7 @@ class SteamClient:
             raise self._fail("appdetails", "response did not match the expected shape")
         if not entry.success or entry.data is None:
             # Steam has no details for this app (delisted or unknown). Not an outage.
-            raise SteamUnavailable("appdetails", "no details for this app")
+            raise SteamNoDetails("appdetails", "no details for this app")
         details = AppDetails(
             appid=entry.data.steam_appid,
             name=entry.data.name,

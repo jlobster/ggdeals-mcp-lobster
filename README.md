@@ -172,7 +172,7 @@ Each entry gives an example prompt. "Quota" means GG.deals API records (see [Quo
 | `bundle_check` | Active and upcoming bundles that contain the game, the cheapest tier against the best standalone price, and bundle history. | "Is Hades II in any bundle at the moment?" |
 | `edition_value` | Every Steam purchase option for a game (editions, packages, bundles), priced against its contents, and flags options cheaper than buying the parts. | "Which edition of this game is the best value?" |
 | `similar_deals` | Finds discounted games similar to one you name (by Steam tags) that are at or near their lows and pass your rating and price filters. | "Find games like Hades II that are at their lowest price and well reviewed, under $15." |
-| `evaluate_bundle` | Values one active bundle: per tier, the games' best current prices added up against the tier price. Pick it by title. | "Is the current strategy-games bundle worth it? Check each tier." |
+| `evaluate_bundle` | Values one active bundle: per tier, the games' best current prices added up against the tier price. Pick it by title (`bundles_ending_soon` lists titles). A tier with any unpriced game shows no full total or discount, only the sum of the priced games and how many were priced. | "Is the current strategy-games bundle worth it? Check each tier." |
 | `bundles_ending_soon` | Active bundles ending within N days (default 7), optionally under a maximum tier price. | "Which bundles end this week for under $10?" |
 | `price_check_list` | Prices a list of games and ranks them by how close each is to its low. | "Here is my wishlist: ... Which ones are at their lowest price?" |
 | `is_good_price` | Compares a price you were offered with the game's historical low in one channel (retail or keyshop). | "A key shop wants $12.50 for Hades II. Is that good?" |
@@ -239,7 +239,7 @@ If you use [Playnite](https://playnite.link) as your game library, the server ca
 
    The environment variable `PLAYNITE_BRIDGE_TOKEN` and the two `.env` files work as fallbacks, in the same order as for the API key.
 
-The first read of a large library takes a couple of minutes. It runs in the background when the server starts, and tools never wait for it: until it finishes, owned fields say the list is still loading, and `status` shows progress. The list is cached for 12 hours. If Playnite is unreachable later, a copy up to 7 days old is used, and results say so.
+The first read of a large library takes a couple of minutes. It runs in the background when the server starts, and tools never wait for it: until it finishes, owned fields say the list is still loading, and `status` shows progress. The list is cached for 12 hours, and a tool call after that starts a background re-read (after a failed read it waits 5 minutes before trying again). If Playnite is unreachable later, a copy up to 7 days old is used, and results say so.
 
 What the flags mean: games owned on Steam per Playnite are dropped by `exclude_owned`. Games that are family-shared or owned on another store are flagged but never dropped, since you may still want a better price. Only entries from Playnite's Steam library count as owned on Steam.
 
@@ -250,18 +250,18 @@ Prices and bundles come from GG.deals. Steam supplies ratings, title search, edi
 | Feature | Uses Steam for | If Steam fails |
 |---|---|---|
 | Passing a title instead of an ID | Title search | The tool asks for an app ID or GG.deals slug instead. IDs and slugs keep working. |
-| Ratings in verdicts and lists | Review scores and Metacritic | Prices still return. The rating fields are empty and say why. |
+| Ratings in verdicts and lists | Review scores and Metacritic | Prices still return. The rating fields are empty and say why. Ratings in lists carry no Metacritic score; a single-game verdict does. |
 | `edition_value` | Purchase options and DLC lists | The tool returns `STEAM_UNAVAILABLE`, naming the service. |
 | `similar_deals` | Tags and the discounted-games query | The tool returns `STEAM_UNAVAILABLE`. It does not quietly ignore a rating filter it cannot apply. |
 | `find_game` | Title search | `STEAM_UNAVAILABLE`. |
 
-These never depend on Steam: `bundle_check` (with an ID or slug), `evaluate_bundle`, `bundles_ending_soon`, `is_good_price`, `price_check_list` (with IDs or slugs), `status`, and the raw lookups.
+These never depend on Steam: `bundle_check` (with an ID or slug), `evaluate_bundle`, `bundles_ending_soon`, `is_good_price` (with an ID or slug), `price_check_list` (with IDs or slugs), `status`, and the raw lookups.
 
 After a Steam failure the server skips that service for 10 minutes, so one broken endpoint is not retried on every game in a list.
 
 ## Quota and cache
 
-GG.deals allows **100 records per minute and 1000 per hour** per key, shared between prices and bundles. One record is one ID or slug in a request, and one page of active bundles counts as one record. A request that asks for more records than remain is refused whole by GG.deals, with no partial data. The server therefore checks its own tally before every request, never sends more than it has left, and reports `QUOTA_INSUFFICIENT` or marks results `quota_limited` instead of failing the whole job. The tools that take `max_records` let you cap a large job; `status` shows what is left. Tools that cost nothing say so in the table above.
+GG.deals allows **100 records per minute and 1000 per hour** per key, shared between prices and bundles. One record is one ID or slug in a request, and one page of active bundles counts as one record. A request that asks for more records than remain is refused whole by GG.deals, with no partial data. The server therefore checks its own tally before every request, never sends more than it has left, and reports `QUOTA_INSUFFICIENT` or marks results `quota_limited` instead of failing the whole job. The tools that take `max_records` let you cap a large job. The bundle-list pages that `evaluate_bundle` and `bundle_check` read to find a bundle (or to cross-check an open-ended one) are spent outside `max_records`; `status` shows what is left. Tools that cost nothing say so in the table above.
 
 Answers are cached on disk to save quota. Prices are kept for 1 hour; bundles by ID or slug for 6 hours; pages of active bundles for 30 minutes; Steam details for 24 hours; Steam search and discovery for 1 hour; the Playnite owned list for 12 hours. A cache problem is treated as a cache miss and never fails a tool.
 

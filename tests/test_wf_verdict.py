@@ -483,6 +483,13 @@ def test_list_dedupes_and_failed_title_goes_to_unpriced(tmp_path):
     assert world.gg_ids("by-steam-app-id") == [["1001"]]
 
 
+def test_list_total_best_is_none_when_nothing_is_priced(tmp_path):
+    out = price_check_list(make_ctx(tmp_path, World()), games("No Such Title"))
+    assert out["results"] == []
+    assert out["total_best"] is None
+    assert "0 of 1 priced" in out["total_best_note"]
+
+
 def test_list_mixed_appids_and_slugs_one_call_each(tmp_path):
     world = World()
     out = price_check_list(
@@ -583,12 +590,14 @@ def test_lookup_rejects_malformed_ids_without_echoing_them(tmp_path):
     ctx = make_ctx(tmp_path, world)
     with pytest.raises(ToolError) as exc:
         lookup_prices(ctx, "app", ["10,20"])
-    assert exc.value.code == "NOT_FOUND"
+    assert exc.value.code == "INVALID_INPUT"
     assert "10,20" not in exc.value.message
-    with pytest.raises(ToolError):
+    with pytest.raises(ToolError) as bad_slug:
         lookup_prices(ctx, "slug", ["Bad Slug!"])
-    with pytest.raises(ToolError):
+    assert bad_slug.value.code == "INVALID_INPUT"
+    with pytest.raises(ToolError) as empty:
         lookup_prices(ctx, "app", [])
+    assert empty.value.code == "INVALID_INPUT"
     assert world.gg_requests == []
 
 

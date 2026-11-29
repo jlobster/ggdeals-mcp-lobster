@@ -1,7 +1,8 @@
 """Shared application state handed to every tool."""
 
 import logging
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, field
 
 from .cache import Cache
 from .credentials import (
@@ -30,6 +31,7 @@ class AppContext:
     key: KeyLookup
     owned: OwnedSource | None = None
     _gg: GGDealsClient | None = None
+    _gg_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def __post_init__(self) -> None:
         if self.owned is None:  # unconfigured: never contacts anything
@@ -53,17 +55,21 @@ class AppContext:
 
     @property
     def gg(self) -> GGDealsClient:
-        if self._gg is None:
-            if not self.key.key:
-                raise ToolError(
-                    "MISSING_API_KEY",
-                    "no GG.deals API key found. Store it in the OS keyring with "
-                    f"`keyring set {SERVICE} api_key`, or set the {ENV_VAR} "
-                    f"environment variable, or put {ENV_VAR}=... in "
-                    f"{self.key.user_env_path}",
-                )
-            self._gg = GGDealsClient(self.key.key, self.cache, self.quota)
-        return self._gg
+        client = self._gg
+        if client is not None:
+            return client
+        with self._gg_lock:  # tools run in worker threads: build one client
+            if self._gg is None:
+                if not self.key.key:
+                    raise ToolError(
+                        "MISSING_API_KEY",
+                        "no GG.deals API key found. Store it in the OS keyring "
+                        f"with `keyring set {SERVICE} api_key`, or set the "
+                        f"{ENV_VAR} environment variable, or put {ENV_VAR}=... "
+                        f"in {self.key.user_env_path}",
+                    )
+                self._gg = GGDealsClient(self.key.key, self.cache, self.quota)
+            return self._gg
 
 
 def build_context() -> AppContext:
